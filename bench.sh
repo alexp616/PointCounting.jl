@@ -1,0 +1,1 @@
+julia --project=benchmarks -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate(); include("benchmarks/benchmarks.jl")'

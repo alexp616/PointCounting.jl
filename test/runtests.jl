@@ -1,27 +1,125 @@
 using PointCounting
 using Oscar
 using Test
+using GaloisFields
 
-function count1()
-    p = 2
-    q = 2
+include("utils.jl")
 
-    R, (x, y, z, w) = polynomial_ring(GF(p), 4)
+const P = 3
 
-    f = x^4 + y^4 + z^4 + w^4 + x*y*z*w
+# ============================================================
+# Structured edge cases — exercise degenerate strata (constant /
+# zero g, low-degree g, missing monomials) that random surfaces
+# rarely hit.
+# ============================================================
 
-    res1 = PointCounting.naive_point_count(f, GF(q))
-    res2 = PointCounting.naive_point_count(f)
+# Structured edge cases must be homogeneous quartics (genuine K3 forms):
+# the CPU oracle computes projective points as (#affine − 1)/(q−1), which
+# is only exact for homogeneous f.
 
-    println(res1)
-    # println(res2)
-
-    @test res1 == res2
+# Homogeneous quartics with w^4 coefficient = 0 (cubic / table path).
+function edge_cases_no_w4()
+    _, (w, x, y, z) = polynomial_ring(GF(P), 4)
+    [
+        z * w^3,                                  # g degree 3, drops to <3 when z0=0
+        x^4,                                      # g constant (0 or nonzero) — no w
+        w * x * y * z,
+        y^4 + z^4,                                # g often constant
+        x * w^3 + y * z * w^2 + y^2 * w^2,        # mixed degrees in w
+        w^3 * x + x^3 * y + y^3 * z + z^3 * w,    # cyclic, full P^3 coverage
+        w^2 * x^2 + w * y^2 * z + x * y * z^2,
+    ]
 end
 
-
-function run_tests()
-    count1()
+# Homogeneous quartics with a nonzero w^4 coefficient (degree-4 / Frobenius path).
+function edge_cases_w4()
+    _, (w, x, y, z) = polynomial_ring(GF(P), 4)
+    [
+        w^4 + z^4,
+        w^4 + x * y * z * w,
+        w^4 + w^2 * x^2 + y^4,
+        w^4 + w^3 * x + w * z^3,
+        2 * w^4 + w^2 * x * y + x^2 * z^2,
+        w^4 + x^4 + y^4 + z^4,
+        w^4 + w * x^3 + y^2 * z^2,
+    ]
 end
 
-run_tests()
+# Compare two point-count methods (both called as method(f, K)) over a
+# set of randomly generated surfaces and the supplied edge cases.
+function compare(methodA, methodB, gen, qs; ntrials = 4, edges = ())
+    for q in qs
+        K = GF(P^q)
+        for _ in 1:ntrials
+            f = gen(P)
+            ra = methodA(f, K)
+            rb = methodB(f, K)
+            @test ra == rb
+        end
+        for f in edges
+            ra = methodA(f, K)
+            rb = methodB(f, K)
+            @test ra == rb
+        end
+    end
+end
+
+@testset "PointCounting" begin
+
+    # ---- CPU baseline self-consistency ----
+    @testset "CPU naive overload" begin
+        for _ in 1:3
+            f = random_k3(2)
+            @test PointCounting.naive_point_count(f, GF(2)) ==
+                  PointCounting.naive_point_count(f)
+        end
+    end
+
+    # ---- Generic GPU vs CPU oracle. CPU brute force is O(q^4); keep it
+    #      small (q ≤ 3) since gpu_naive is cross-validated more widely below. ----
+    @testset "generic GPU vs CPU naive (q ≤ 3)" begin
+        compare(PointCounting.gpu_naive_point_count,
+                PointCounting.naive_point_count,
+                random_k3, 1:3; ntrials = 2,
+                edges = vcat(edge_cases_no_w4()[1:3], edge_cases_w4()[1:3]))
+        # default-base-ring overload (over F_3) matches the explicit one
+        f = random_k3(P)
+        @test PointCounting.gpu_naive_point_count(f) ==
+              PointCounting.naive_point_count(f)
+    end
+
+    # ---- Cached vs generic GPU (no w^4); generic slow → q ≤ 7 ----
+    @testset "cached vs generic GPU (no w^4, q ≤ 7)" begin
+        compare(PointCounting.cached_naive_point_count,
+                PointCounting.gpu_naive_point_count,
+                random_k3_no_w4, 1:7; ntrials = 4,
+                edges = edge_cases_no_w4())
+    end
+
+    # ---- Zech (cubic path) vs generic GPU (no w^4); q ≤ 7 ----
+    @testset "zech vs generic GPU (no w^4, q ≤ 7)" begin
+        compare(PointCounting.zech_naive_point_count,
+                PointCounting.gpu_naive_point_count,
+                random_k3_no_w4, 1:7; ntrials = 4,
+                edges = edge_cases_no_w4())
+    end
+
+    # ---- Zech (degree-4 path) vs generic GPU (w^4 ≠ 0); generic slow → q ≤ 7 ----
+    @testset "zech degree-4 vs generic GPU (w^4, q ≤ 7)" begin
+        compare(PointCounting.zech_naive_point_count,
+                PointCounting.gpu_naive_point_count,
+                random_k3_with_w4, 1:7; ntrials = 4,
+                edges = edge_cases_w4())
+    end
+
+    # ---- Higher-q validation without the slow generic oracle: the two
+    #      fast methods (zech cubic path, cached) must agree (no w^4) ----
+    @testset "zech vs cached (no w^4, q = 8..9)" begin
+        compare(PointCounting.zech_naive_point_count,
+                PointCounting.cached_naive_point_count,
+                random_k3_no_w4, 8:9; ntrials = 3)
+    end
+
+end
+
+println("Tests passed!")

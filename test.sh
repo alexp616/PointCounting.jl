@@ -1,0 +1,1 @@
+julia --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate(); include("test/runtests.jl")'
