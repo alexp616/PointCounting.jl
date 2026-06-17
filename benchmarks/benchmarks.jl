@@ -1,3 +1,5 @@
 # include("profile_generic.jl")
-include("profile_deg4.jl")
+# include("profile_deg4.jl")
 include("profile_zech.jl")
+include("profile_zech_trace.jl")
+include("profile_deg4_table.jl")

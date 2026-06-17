@@ -64,6 +64,23 @@ function compare(methodA, methodB, gen, qs; ntrials = 4, edges = ())
     end
 end
 
+# Like `compare`, but methodA needs a per-q precomputed table built by
+# `mktable(q)` (built ONCE per q and reused across trials/edges, so the
+# table construction isn't repeated for every surface).
+function compare_tabled(methodA, mktable, methodB, gen, qs; ntrials = 4, edges = ())
+    for q in qs
+        K = GF(P^q)
+        t = mktable(q)
+        for _ in 1:ntrials
+            f = gen(P)
+            @test methodA(f, K, t) == methodB(f, K)
+        end
+        for f in edges
+            @test methodA(f, K, t) == methodB(f, K)
+        end
+    end
+end
+
 @testset "PointCounting" begin
 
     # ---- CPU baseline self-consistency ----
@@ -118,6 +135,34 @@ end
         compare(PointCounting.zech_naive_point_count,
                 PointCounting.cached_naive_point_count,
                 random_k3_no_w4, 8:9; ntrials = 3)
+    end
+
+    # ---- Table-free trace cubic method vs generic GPU (no w^4); q ≤ 7 ----
+    @testset "zech-trace cubic vs generic GPU (no w^4, q ≤ 7)" begin
+        compare_tabled(PointCounting.ztrace_naive_point_count,
+                       PointCounting.generate_zech_leader_table,
+                       PointCounting.gpu_naive_point_count,
+                       random_k3_no_w4, 1:7; ntrials = 4,
+                       edges = edge_cases_no_w4())
+    end
+
+    # ---- Degree-4 2-D-table method vs generic GPU (w^4 ≠ 0); q ≤ 7 ----
+    @testset "deg4-table vs generic GPU (w^4, q ≤ 7)" begin
+        compare_tabled(PointCounting.deg4table_naive_point_count,
+                       PointCounting.generate_deg4_table,
+                       PointCounting.gpu_naive_point_count,
+                       random_k3_with_w4, 1:7; ntrials = 4,
+                       edges = edge_cases_w4())
+    end
+
+    # ---- Higher-q cross-check: deg4-table vs the existing Frobenius+GCD
+    #      deg-4 Zech path must agree (w^4 ≠ 0). Capped at q=8 — the q=9
+    #      table build is O(3^18) and too slow for the routine suite. ----
+    @testset "deg4-table vs zech-deg4 (w^4, q = 8)" begin
+        compare_tabled(PointCounting.deg4table_naive_point_count,
+                       PointCounting.generate_deg4_table,
+                       PointCounting.zech_naive_point_count,
+                       random_k3_with_w4, 8:8; ntrials = 3)
     end
 
 end

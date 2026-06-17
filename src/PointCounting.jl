@@ -14,5 +14,7 @@ include("ZechArithmetic.jl")
 include("ZechPoly.jl")
 include("GPUCountingZech.jl")
 include("GPUCountingZechDeg4.jl")
+include("GPUCountingZechTrace.jl")
+include("GPUCountingZechDeg4Table.jl")
 
 end
