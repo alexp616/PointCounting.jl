@@ -16,5 +16,8 @@ include("GPUCountingZech.jl")
 include("GPUCountingZechDeg4.jl")
 include("GPUCountingZechTrace.jl")
 include("GPUCountingZechDeg4Table.jl")
+include("PointCount.jl")
+
+export naive_point_count, oscar_naive_point_count, generate_tables, PointCountTable
 
 end

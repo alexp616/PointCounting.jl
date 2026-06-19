@@ -87,8 +87,8 @@ end
     @testset "CPU naive overload" begin
         for _ in 1:3
             f = random_k3(2)
-            @test PointCounting.naive_point_count(f, GF(2)) ==
-                  PointCounting.naive_point_count(f)
+            @test PointCounting.oscar_naive_point_count(f, GF(2)) ==
+                  PointCounting.oscar_naive_point_count(f)
         end
     end
 
@@ -96,13 +96,13 @@ end
     #      small (q ≤ 3) since gpu_naive is cross-validated more widely below. ----
     @testset "generic GPU vs CPU naive (q ≤ 3)" begin
         compare(PointCounting.gpu_naive_point_count,
-                PointCounting.naive_point_count,
+                PointCounting.oscar_naive_point_count,
                 random_k3, 1:3; ntrials = 2,
                 edges = vcat(edge_cases_no_w4()[1:3], edge_cases_w4()[1:3]))
         # default-base-ring overload (over F_3) matches the explicit one
         f = random_k3(P)
         @test PointCounting.gpu_naive_point_count(f) ==
-              PointCounting.naive_point_count(f)
+              PointCounting.oscar_naive_point_count(f)
     end
 
     # ---- Cached vs generic GPU (no w^4); generic slow → q ≤ 7 ----
@@ -163,6 +163,29 @@ end
                        PointCounting.generate_deg4_table,
                        PointCounting.zech_naive_point_count,
                        random_k3_with_w4, 8:8; ntrials = 3)
+    end
+
+    # ---- Unified dispatcher: auto cubic/quartic + variable-swap to the
+    #      cubic path. random_k3 hits both branches; the w^4 edge cases
+    #      cover the swap (w^4+z^4 ⇒ x^4=0) and the true quartic
+    #      (w^4+x^4+y^4+z^4, all four nonzero). ----
+    @testset "unified naive_point_count vs generic GPU (q ≤ 7)" begin
+        compare_tabled((f, K, t) -> PointCounting.naive_point_count(f, K, t),
+                       q -> PointCounting.generate_tables(q),
+                       PointCounting.gpu_naive_point_count,
+                       random_k3, 1:7; ntrials = 4,
+                       edges = vcat(edge_cases_no_w4(), edge_cases_w4()))
+    end
+
+    # ---- Unified dispatcher with the tableless :generic escape hatch
+    #      (no tables built) vs the generic GPU oracle. ----
+    @testset "unified naive_point_count :generic vs generic GPU (q ≤ 3)" begin
+        compare_tabled((f, K, t) -> PointCounting.naive_point_count(
+                           f, K, t; cubic = :generic, quartic = :generic),
+                       q -> PointCounting.generate_tables(q; cubic = :generic, quartic = :generic),
+                       PointCounting.gpu_naive_point_count,
+                       random_k3, 1:3; ntrials = 2,
+                       edges = vcat(edge_cases_no_w4()[1:3], edge_cases_w4()[1:3]))
     end
 
 end

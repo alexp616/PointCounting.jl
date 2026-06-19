@@ -3,7 +3,7 @@ Counts points of the hypersurface defined by `f` over a finite field extension `
 
 Returns `(affine_points, projective_points)` where `affine_points` are tuples in `K`.
 """
-function naive_point_count(f::MPolyRingElem, K::FqField)
+function oscar_naive_point_count(f::MPolyRingElem, K::FqField)
     R = parent(f)
     nvars = length(gens(R))
 
@@ -29,6 +29,6 @@ function naive_point_count(f::MPolyRingElem, K::FqField)
     n_proj_points
 end
 
-function naive_point_count(f::MPolyRingElem)
-    return naive_point_count(f, base_ring(f))
+function oscar_naive_point_count(f::MPolyRingElem)
+    return oscar_naive_point_count(f, base_ring(f))
 end
