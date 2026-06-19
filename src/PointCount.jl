@@ -32,8 +32,16 @@ end
 # ------------------------------------------------------------
 function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg4table)
     if cubic == :ztrace && quartic == :deg4table
-        qt = generate_deg4_table(q)        # throws for q ∉ [1, DEG4_TABLE_MAX_Q]
-        return PointCountTable(q, qt.leader, qt)
+        if 1 <= q <= DEG4_TABLE_MAX_Q
+            qt = generate_deg4_table(q)
+            return PointCountTable(q, qt.leader, qt)   # shares one ZechLeaderTable
+        else
+            # q outside the deg4-table budget: build only the cubic table and
+            # leave the quartic slot empty. A cubic (or swap-to-cubic) surface
+            # still counts fine; an irreducibly quartic surface at this q errors
+            # at call time in `_quartic_dispatch` (the q > DEG4_TABLE_MAX_Q cap).
+            return PointCountTable(q, generate_zech_leader_table(q), nothing)
+        end
     end
 
     ct = if cubic == :ztrace
