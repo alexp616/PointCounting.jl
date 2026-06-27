@@ -80,6 +80,13 @@ function _swap_var1(f::MPolyRingElem, j::Int)
     hom(R, R, imgs)(f)
 end
 
+function can_use_cubic(f::MPolyRingElem)
+    return iszero(coeff(f, [4, 0, 0, 0])) ||
+           iszero(coeff(f, [0, 4, 0, 0])) ||
+           iszero(coeff(f, [0, 0, 4, 0])) ||
+           iszero(coeff(f, [0, 0, 0, 4]))
+end
+
 # ------------------------------------------------------------
 # Main dispatcher. Picks cubic vs quartic by the pure 4th-power
 # coefficients, swapping a coordinate into w when that reaches the

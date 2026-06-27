@@ -188,6 +188,33 @@ end
                        edges = vcat(edge_cases_no_w4()[1:3], edge_cases_w4()[1:3]))
     end
 
+    # point counts computed from DeRham.jl
+    @testset "specific point counts" begin
+        tables = [generate_tables(r) for r in 1:11]
+        R, (w, x, y, z) = polynomial_ring(GF(P), 4)
+        for (k,v) in Base.@locals
+            @eval $k = $v
+        end
+        open("sampled_surfaces_h1_pointcounts.txt", "r") do io
+            
+            while !eof(io)
+                line = readline(io)
+                parts = split(line, "|")
+                f = eval(Meta.parse(parts[1]))
+                pointCounts = eval(Meta.parse("[ $(parts[2]) ]"))
+                MAX_Q = PointCounting.can_use_cubic(f) ? 11 : 9
+                for q in 1:MAX_Q
+                    pointCount = PointCounting.naive_point_count(f, GF(P^q), tables[q])
+                    @test pointCount == pointCounts[q]
+                end
+                
+                # entire file takes too long to run, just do it randomly
+                for i in 1:rand(1:10)
+                    readline(io)
+                end
+            end
+        end
+    end
 end
 
 println("Tests passed!")
