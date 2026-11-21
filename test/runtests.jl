@@ -228,6 +228,7 @@ end
                                                      backend=backend) == cubic_expected
 
         quartic_expected = PointCounting.oscar_naive_point_count(quartic, K)
+        @test PointCounting.naive_point_count(quartic, K) == quartic_expected
         quartic_dispatch_tables = PointCounting._generate_dispatch_tables(
             quartic, 2; cubic=:ztrace, quartic=:deg4table, backend=backend)
         @test quartic_dispatch_tables.cubic === nothing
@@ -273,6 +274,9 @@ end
         end
 
         cpu_backend = KA.CPU()
+        cpu_zech_table = PointCounting.generate_zech_table(2; backend=cpu_backend)
+        @test_throws ArgumentError PointCounting.zech_naive_point_count(
+            cubic, K, cpu_zech_table; backend=PointCounting.Metal.MetalBackend())
         cpu_zero_table = PointCounting.generate_table(2; backend=cpu_backend)
         cpu_zero_tables = PointCounting.ZeroTables([nothing, cpu_zero_table])
         @test PointCounting.cached_naive_point_count(cubic, K, cpu_zero_tables) == cubic_expected

@@ -302,7 +302,7 @@ function _generate_dispatch_tables(f::MPolyRingElem, q::Int;
 end
 
 function naive_point_count(f::MPolyRingElem, K::FqField;
-                           cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
+                           cubic::Symbol = :ztrace, quartic::Symbol = :gcd,
                            backend=_default_backend())
     t = _generate_dispatch_tables(f, Int(degree(K));
                                   cubic=cubic, quartic=quartic, backend=backend)

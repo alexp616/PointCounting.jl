@@ -42,8 +42,12 @@ For a polynomial with a nonzero `w^4` term, use a `ZechCachedTable` or
 
 The cubic selector is `:ztrace` by default, `:zech` for the case-table Zech
 algorithm, or `:generic` for the GF(3^n) polynomial reference. The quartic
-selector is `:deg4table` by default (limited to extension degree 9 by its
-quadratic-size table), `:gcd` for the Zech Frobenius/GCD method, or `:generic`.
+selector is `:deg4table` for reusable tables and table-taking calls (limited to
+extension degree 9 by its quadratic-size table), `:gcd` for the Zech
+Frobenius/GCD method, or `:generic`. The no-table `naive_point_count(f, K)`
+overload defaults to `:gcd` so a one-shot quartic count does not rebuild the
+large degree-four table; pass `quartic=:deg4table` when that table method is
+preferred.
 For example, `generate_tables(8; cubic=:zech, quartic=:gcd, backend)` reuses a
 single Zech table for both slots. The direct methods are
 `ztrace_naive_point_count`, `zech_naive_point_count`,
@@ -63,9 +67,9 @@ and Frobenius/GCD methods require case tables limited to degree 11, while the
 quadratic-size quartic table method is limited to degree 9. The trace cubic
 method avoids the cached case tables and supports degrees through the Int64
 counting limit, subject to its field and trace-table construction cost. Above
-degree 9, the default `quartic=:deg4table` selector leaves the quartic slot
-empty because that table is capped at degree 9. This does not apply to
-`quartic=:gcd`, which builds Zech data through degree 11. The convenience
+degree 9, `generate_tables` with its default `quartic=:deg4table` selector
+leaves the quartic slot empty because that table is capped at degree 9. The
+`:gcd` method builds Zech data through degree 11. The convenience
 `naive_point_count(f, K)` overload selects tables after checking whether the
 surface dispatches as cubic (including a coordinate swap) or quartic, so a
 cubic call does not build an unused degree-four table. The Metal generic
