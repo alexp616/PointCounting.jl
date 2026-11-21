@@ -1,0 +1,66 @@
+# Backends and counting methods
+
+PointCounting uses KernelAbstractions for portable kernels. CUDA remains the
+default when `CUDA.functional()` is true; otherwise the package selects a
+functional Metal backend, then KernelAbstractions' POCL backend. A caller can
+select a backend explicitly:
+
+```julia
+using PointCounting, Metal, KernelAbstractions
+
+backend = Metal.MetalBackend()
+@assert KernelAbstractions.functional(backend)
+tables = generate_tables(8; backend)
+count = naive_point_count(f, GF(3^8), tables; backend)
+```
+
+Build reusable tables with the same backend used for counting. A
+`PointCountTable` stores its backend, so calls using that table inherit the
+selection unless `backend` is passed explicitly.
+
+The cubic selector is `:ztrace` by default, `:zech` for the case-table Zech
+algorithm, or `:generic` for the GF(3^n) polynomial reference. The quartic
+selector is `:deg4table` by default (limited to extension degree 9 by its
+quadratic-size table), `:gcd` for the Zech Frobenius/GCD method, or `:generic`.
+For example, `generate_tables(8; cubic=:zech, quartic=:gcd, backend)` reuses a
+single Zech table for both slots. The direct methods are
+`ztrace_naive_point_count`, `zech_naive_point_count`,
+`deg4table_naive_point_count`, and `zech_naive_point_count_deg4`.
+
+CUDA calls continue to use the existing CUDA kernels, including the Zech
+warp-level reduction paths. Other backends use KernelAbstractions workgroups
+and `@groupreduce`; each group writes an `Int64` partial and the host combines
+partials with checked addition. Per-coordinate and orbit weights are widened
+before multiplication. Point-count entry points reject extension degrees
+above 13 because the total projective-space count `Q³+Q²+Q+1` can exceed Int64
+from degree 14 onward. Algorithm table limits are lower: the cached Zech cubic
+and Frobenius/GCD methods require case tables limited to degree 11, while the
+quadratic-size quartic table method is limited to degree 9. The trace cubic
+method avoids the cached case tables and supports degrees through the Int64
+counting limit, subject to its field and trace-table construction cost. Above
+degree 9, `generate_tables` builds only the cubic table and leaves the quartic
+slot empty. The Metal generic quartic fallback uses the Zech Frobenius/GCD
+method and therefore inherits its degree-11 table limit. Closed-form plane
+counts are above `typemax(Int32)` at degree 10 and above `typemax(UInt32)` at
+degree 11; both fit Int64.
+
+The portability lead was checked against [KernelIntrinsics.jl's upstream
+project metadata](https://github.com/epilliat/KernelIntrinsics.jl/blob/main/Project.toml)
+and [KernelAbstractions' KernelInterface documentation](https://juliagpu.github.io/KernelAbstractions.jl/stable/kernelinterface/).
+KernelIntrinsics 0.1.8 advertises CUDA, ROCm, and Metal support, but its current
+compatibility entry is KernelAbstractions 0.9.38, while this package uses
+KernelAbstractions 0.10.8. KernelInterface documents Metal subgroup support
+and notes that `@kernel` code should use KernelAbstractions collectives such as
+`@groupreduce`, which use subgroups internally when supported. The port
+therefore uses `@groupreduce` for the portable kernel path and does not add an
+incompatible KernelIntrinsics dependency.
+
+The Metal compiler currently produces inconsistent results for the generic
+GF(3^n) polynomial-root kernel. Therefore the generic and cached fallback
+entry points use the exact Zech cubic or quartic implementation on Metal;
+their existing CUDA implementations remain unchanged. The four named Zech
+methods run their KernelAbstractions kernels on Metal. The test suite checks
+those methods against Oscar's CPU point count at small field sizes and checks
+both algorithms on identical inputs. See
+[`benchmarks/README.md`](../benchmarks/README.md) for the matched-input Metal
+benchmark workflow and recorded results.
