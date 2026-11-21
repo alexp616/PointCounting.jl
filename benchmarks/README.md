@@ -45,20 +45,20 @@ upload, partial allocation, launch, synchronization, and result transfer.
 
 | Degree | Cubic input | Exact count | ztrace median | Zech median |
 | ---: | --- | ---: | ---: | ---: |
-| 8 | seeded generic | 43,095,241 | 3.785 | 13.635 |
-| 8 | depressed | 43,075,558 | 8.283 | 5.769 |
-| 10 | seeded generic | 3,486,871,313 | 94.234 | 91.666 |
-| 10 | depressed | 3,487,083,535 | 45.091 | 75.983 |
-| 11 | seeded generic | 31,381,886,296 | 983.508 | 1,035.105 |
-| 11 | depressed | 31,381,725,187 | 369.766 | 596.185 |
+| 8 | seeded generic | 43,095,241 | 14.539 | 15.395 |
+| 8 | depressed | 43,075,558 | 4.873 | 5.774 |
+| 10 | seeded generic | 3,486,871,313 | 119.190 | 107.191 |
+| 10 | depressed | 3,487,083,535 | 60.986 | 86.601 |
+| 11 | seeded generic | 31,381,886,296 | 1,137.912 | 1,146.451 |
+| 11 | depressed | 31,381,725,187 | 410.421 | 745.875 |
 
 | Degree | Quartic input | Exact count | Table median | GCD median |
 | ---: | --- | ---: | ---: | ---: |
-| 8 | seeded generic | 43,053,149 | 16.499 | 43.075 |
-| 8 | structured | 43,189,784 | 16.521 | 36.829 |
+| 8 | seeded generic | 43,053,149 | 25.048 | 57.628 |
+| 8 | structured | 43,189,784 | 24.442 | 68.976 |
 
 At degree 10 these surface counts exceed signed Int32; at degree 11 they
 exceed UInt32 while remaining exact in Int64. At degree 8, the quartic table
-took 35.696 s to build and stores 43,100,245 logical bytes; the Zech GCD table
-took 0.030 s and stores 39,585 bytes. These setup and storage values are also
+took 71.952 s to build and stores 43,100,245 logical bytes; the Zech GCD table
+took 0.038 s and stores 39,585 bytes. These setup and storage values are also
 repeated in the raw CSV rows for each input.
