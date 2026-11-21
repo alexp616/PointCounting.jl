@@ -29,7 +29,8 @@ function timed_samples(countfn, q, surface, method, count, setup_seconds, table_
     trial = run(@benchmarkable($countfn()) ; samples=SAMPLES, evals=1)
     times = trial.times
     sorted = sort(times)
-    median_ns = sorted[cld(length(sorted), 2)]
+    middle = length(sorted) ÷ 2
+    median_ns = isodd(length(sorted)) ? sorted[middle + 1] : (sorted[middle] + sorted[middle + 1]) / 2
     row = [JULIA_VERSION, KA_VERSION, METAL_VERSION, DEVICE, q, surface, method,
            count, setup_seconds, table_bytes, join(times, ";"), minimum(times),
            median_ns, trial.memory, trial.allocs]

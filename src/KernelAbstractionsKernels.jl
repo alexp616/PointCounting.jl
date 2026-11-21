@@ -1,7 +1,8 @@
-# Generated portable KernelAbstractions versions of the CUDA kernels.
-# The original CUDA kernels remain the dispatch target for CUDA backends.
+# KernelAbstractions kernels share field arithmetic, polynomial evaluation,
+# and root-counting helpers with CUDA. Backend-specific enumeration,
+# coefficient preparation, and reductions remain in this file.
 
-# Portable copy of npc_kernel_3d from src/GPUCounting.jl.
+# KernelAbstractions enumeration/reduction wrapper for npc_kernel_3d.
 
 
 # ============================================================
@@ -53,7 +54,7 @@
 end
 
 
-# Portable copy of npc_kernel_2d from src/GPUCounting.jl.
+# KernelAbstractions enumeration/reduction wrapper for npc_kernel_2d.
 
 
 # ============================================================
@@ -98,7 +99,7 @@ end
 end
 
 
-# Portable copy of npc_kernel_1d from src/GPUCounting.jl.
+# KernelAbstractions enumeration/reduction wrapper for npc_kernel_1d.
 
 
 # ============================================================
@@ -138,7 +139,7 @@ end
 end
 
 
-# Portable copy of cached_npc_kernel_3d from src/GPUCountingCached.jl.
+# KernelAbstractions enumeration/reduction wrapper for cached_npc_kernel_3d.
 
 
 # ============================================================
@@ -187,7 +188,7 @@ end
 end
 
 
-# Portable copy of cached_npc_kernel_2d from src/GPUCountingCached.jl.
+# KernelAbstractions enumeration/reduction wrapper for cached_npc_kernel_2d.
 
 
 # ============================================================
@@ -230,7 +231,7 @@ end
 end
 
 
-# Portable copy of zech_npc_kernel_3d from src/GPUCountingZech.jl.
+# KernelAbstractions enumeration/reduction wrapper for zech_npc_kernel_3d.
 
 
 # ============================================================
@@ -392,7 +393,7 @@ end
 end
 
 
-# Portable copy of zech_npc_kernel_2d from src/GPUCountingZech.jl.
+# KernelAbstractions enumeration/reduction wrapper for zech_npc_kernel_2d.
 
 
 @kernel function ka_zech_npc_kernel_2d(partials,
@@ -438,7 +439,7 @@ end
 end
 
 
-# Portable copy of ztrace_npc_kernel_3d from src/GPUCountingZechTrace.jl.
+# KernelAbstractions enumeration/reduction wrapper for ztrace_npc_kernel_3d.
 
 
 # ============================================================
@@ -585,7 +586,7 @@ end
 end
 
 
-# Portable copy of ztrace_npc_kernel_2d from src/GPUCountingZechTrace.jl.
+# KernelAbstractions enumeration/reduction wrapper for ztrace_npc_kernel_2d.
 
 
 # ============================================================
@@ -630,7 +631,7 @@ end
 end
 
 
-# Portable copy of zech_npc_kernel_3d_deg4 from src/GPUCountingZechDeg4.jl.
+# KernelAbstractions enumeration/reduction wrapper for zech_npc_kernel_3d_deg4.
 
 # ============================================================
 # Degree-4 (nonzero-w^4) Zech-log point counting.
@@ -789,7 +790,7 @@ end
 end
 
 
-# Portable copy of zech_npc_kernel_2d_deg4 from src/GPUCountingZechDeg4.jl.
+# KernelAbstractions enumeration/reduction wrapper for zech_npc_kernel_2d_deg4.
 
 
 @kernel function ka_zech_npc_kernel_2d_deg4(partials,
@@ -828,7 +829,7 @@ end
 end
 
 
-# Portable copy of deg4table_npc_kernel_3d from src/GPUCountingZechDeg4Table.jl.
+# KernelAbstractions enumeration/reduction wrapper for deg4table_npc_kernel_3d.
 
 
 # ============================================================
@@ -971,7 +972,7 @@ end
 end
 
 
-# Portable copy of deg4table_npc_kernel_2d from src/GPUCountingZechDeg4Table.jl.
+# KernelAbstractions enumeration/reduction wrapper for deg4table_npc_kernel_2d.
 
 
 # ============================================================

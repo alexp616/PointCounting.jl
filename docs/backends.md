@@ -2,11 +2,11 @@
 
 PointCounting uses KernelAbstractions for portable kernels. CUDA remains the
 default when `CUDA.functional()` is true; otherwise the package selects a
-functional Metal backend, then KernelAbstractions' POCL backend. A caller can
+functional Metal backend, then KernelAbstractions' CPU backend. A caller can
 select a backend explicitly:
 
 ```julia
-using PointCounting, Metal, KernelAbstractions
+using PointCounting, Metal, KernelAbstractions, GaloisFields
 
 backend = Metal.MetalBackend()
 @assert KernelAbstractions.functional(backend)
@@ -17,6 +17,28 @@ count = naive_point_count(f, GF(3^8), tables; backend)
 Build reusable tables with the same backend used for counting. A
 `PointCountTable` stores its backend, so calls using that table inherit the
 selection unless `backend` is passed explicitly.
+
+For repeated Metal calls using the generic selectors, build the exact fallback
+tables once and pass the same `PointCountTable` each time:
+
+```julia
+tables = generate_tables(8; cubic=:generic, quartic=:generic, backend)
+count = naive_point_count(f, GF(3^8), tables;
+                          cubic=:generic, quartic=:generic)
+```
+
+On Metal, `generate_tables` retains the Zech or degree-four tables needed by
+the exact generic fallback, so the reusable table avoids rebuilding them.
+For repeated Metal calls through the cached entry point, pass a reusable
+generic fallback table with `fallback_table`; Metal's exact fallback uses a
+Zech table rather than a `ZeroTable`:
+
+```julia
+fallback_table = PointCounting.generate_zech_leader_table(8; backend)
+count = PointCounting.cached_naive_point_count(f, GF(3^8); backend, fallback_table)
+```
+For a polynomial with a nonzero `w^4` term, use a `ZechCachedTable` or
+`Deg4CachedTable` as the fallback table instead.
 
 The cubic selector is `:ztrace` by default, `:zech` for the case-table Zech
 algorithm, or `:generic` for the GF(3^n) polynomial reference. The quartic
@@ -30,7 +52,10 @@ single Zech table for both slots. The direct methods are
 CUDA calls continue to use the existing CUDA kernels, including the Zech
 warp-level reduction paths. Other backends use KernelAbstractions workgroups
 and `@groupreduce`; each group writes an `Int64` partial and the host combines
-partials with checked addition. Per-coordinate and orbit weights are widened
+partials with checked addition. The launch, enumeration, and reduction kernels
+remain backend-specific, while field arithmetic, polynomial evaluation, and
+root-counting helpers are shared. The portable-method tests compare edge cases
+with Oscar's CPU count. Per-coordinate and orbit weights are widened
 before multiplication. Point-count entry points reject extension degrees
 above 13 because the total projective-space count `Q³+Q²+Q+1` can exceed Int64
 from degree 14 onward. Algorithm table limits are lower: the cached Zech cubic

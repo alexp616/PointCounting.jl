@@ -13,7 +13,8 @@
 #
 # Both method tables are carried in one `PointCountTable`; either
 # slot may be `nothing` when the chosen method needs no table
-# (the `:generic` escape hatch = `gpu_naive_point_count`).
+# (the `:generic` escape hatch = `gpu_naive_point_count`). Metal's
+# exact generic fallback tables are retained here for reuse.
 # ============================================================
 
 struct PointCountTable{C<:Union{Nothing, ZechLeaderTable, ZechCachedTable},
@@ -41,9 +42,57 @@ end
 # Deg4CachedTable already embeds one in `.leader`, so we reuse it
 # for the cubic slot instead of building it twice.
 # ------------------------------------------------------------
+function _generate_metal_generic_tables(q::Int, cubic::Symbol, quartic::Symbol, backend)
+    cubic in (:ztrace, :zech, :generic) ||
+        throw(ArgumentError("generate_tables: unknown cubic method :$cubic " *
+                            "(expected :ztrace, :zech or :generic)"))
+    quartic in (:deg4table, :gcd, :generic) ||
+        throw(ArgumentError("generate_tables: unknown quartic method :$quartic " *
+                            "(expected :deg4table, :gcd or :generic)"))
+
+    cubic_table = nothing
+    quartic_table = nothing
+
+    if cubic == :generic && quartic == :generic
+        if q <= MAX_Q
+            cubic_table = generate_zech_table(q; backend=backend)
+            quartic_table = cubic_table
+        else
+            cubic_table = generate_zech_leader_table(q; backend=backend)
+        end
+    elseif cubic == :generic && quartic == :deg4table
+        if q <= DEG4_TABLE_MAX_Q
+            quartic_table = generate_deg4_table(q; backend=backend)
+            cubic_table = quartic_table.leader
+        else
+            cubic_table = generate_zech_leader_table(q; backend=backend)
+        end
+    elseif cubic == :generic && quartic == :gcd
+        quartic_table = generate_zech_table(q; backend=backend)
+        cubic_table = quartic_table
+    elseif cubic == :ztrace && quartic == :generic
+        if q <= DEG4_TABLE_MAX_Q
+            quartic_table = generate_deg4_table(q; backend=backend)
+            cubic_table = quartic_table.leader
+        else
+            cubic_table = generate_zech_leader_table(q; backend=backend)
+            q <= MAX_Q && (quartic_table = generate_zech_table(q; backend=backend))
+        end
+    elseif cubic == :zech && quartic == :generic
+        cubic_table = generate_zech_table(q; backend=backend)
+        quartic_table = cubic_table
+    end
+
+    PointCountTable(q, cubic_table, quartic_table, backend)
+end
+
 function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
                          backend=_default_backend())
     _validate_point_count_degree(q)
+    if backend isa Metal.MetalBackend && (cubic == :generic || quartic == :generic)
+        return _generate_metal_generic_tables(q, cubic, quartic, backend)
+    end
+
     if cubic == :zech && quartic == :gcd
         zt = generate_zech_table(q; backend=backend)
         return PointCountTable(q, zt, zt, backend)

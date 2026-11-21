@@ -237,10 +237,48 @@ end
             quartic, K_other, reusable; cubic=:generic, quartic=:generic,
             backend=backend)
 
+        if backend isa PointCounting.Metal.MetalBackend
+            generic_tables = PointCounting.generate_tables(2; cubic=:generic,
+                                                              quartic=:generic,
+                                                              backend=backend)
+            @test generic_tables.cubic isa PointCounting.ZechCachedTable
+            @test generic_tables.quartic === generic_tables.cubic
+            @test PointCounting.naive_point_count(cubic, K, generic_tables;
+                                                   cubic=:generic, quartic=:generic,
+                                                   backend=backend) == cubic_expected
+            @test PointCounting.naive_point_count(quartic, K, generic_tables;
+                                                   cubic=:generic, quartic=:generic,
+                                                   backend=backend) == quartic_expected
+        end
+
         cpu_backend = KA.CPU()
         cpu_zero_table = PointCounting.generate_table(2; backend=cpu_backend)
         cpu_zero_tables = PointCounting.ZeroTables([nothing, cpu_zero_table])
         @test PointCounting.cached_naive_point_count(cubic, K, cpu_zero_tables) == cubic_expected
+
+        if backend isa PointCounting.Metal.MetalBackend
+            metal_zero_table = PointCounting.generate_table(2; backend=backend)
+            metal_fallback_table = PointCounting.generate_zech_leader_table(2; backend=backend)
+            @test PointCounting.cached_naive_point_count(cubic, K; backend=backend,
+                                                          fallback_table=metal_fallback_table) == cubic_expected
+            for f in edge_cases_no_w4()
+                expected = PointCounting.oscar_naive_point_count(f, K)
+                @test PointCounting.ztrace_naive_point_count(f, K, ztrace_table;
+                                                               backend=backend) == expected
+                @test PointCounting.zech_naive_point_count(f, K, zech_table;
+                                                             backend=backend) == expected
+                @test PointCounting.cached_naive_point_count(f, K, metal_zero_table;
+                                                               backend=backend,
+                                                               fallback_table=metal_fallback_table) == expected
+            end
+            for f in edge_cases_w4()
+                expected = PointCounting.oscar_naive_point_count(f, K)
+                @test PointCounting.deg4table_naive_point_count(f, K, deg4_table;
+                                                                  backend=backend) == expected
+                @test PointCounting.zech_naive_point_count_deg4(f, K, zech_table;
+                                                                  backend=backend) == expected
+            end
+        end
 
         selected = PointCounting.generate_tables(2; cubic=:zech, quartic=:gcd,
                                                   backend=backend)

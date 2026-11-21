@@ -92,11 +92,17 @@ gpu_naive_point_count(f::MPolyRingElem; backend=_default_backend()) =
 # Cached cubic method, retained as a portable baseline for tests.
 # ------------------------------------------------------------
 function cached_naive_point_count(f::MPolyRingElem, K::FqField, t::ZeroTable;
-                                  backend=_backend_of(t))
+                                  backend=_backend_of(t), fallback_table=nothing)
     _validate_point_count_degree(Int(degree(K)))
     _require_table_backend(backend, t)
+    fallback_table === nothing || backend isa Metal.MetalBackend ||
+        throw(ArgumentError("fallback_table is only supported by Metal's cached fallback"))
     _is_cuda_backend(backend) && return _cached_naive_point_count_cuda(f, K, t)
-    backend isa Metal.MetalBackend && return gpu_naive_point_count(f, K; backend=backend)
+    if backend isa Metal.MetalBackend
+        # Metal's exact fallback uses Zech tables; ZeroTable is not compatible
+        # with those kernels. Let callers retain and reuse that fallback table.
+        return gpu_naive_point_count(f, K; backend=backend, table=fallback_table)
+    end
     characteristic(K) == 3 || throw(ArgumentError("Only characteristic 3 is currently supported"))
     q = Int(degree(K))
     qn = Int64(3)^q
@@ -147,22 +153,28 @@ function cached_naive_point_count(f::MPolyRingElem, K::FqField, t::ZeroTable;
     Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
 end
 
-function cached_naive_point_count(f::MPolyRingElem, K::FqField; backend=_default_backend())
+function cached_naive_point_count(f::MPolyRingElem, K::FqField;
+                                  backend=_default_backend(), fallback_table=nothing)
     _validate_point_count_degree(Int(degree(K)))
+    if backend isa Metal.MetalBackend
+        return gpu_naive_point_count(f, K; backend=backend, table=fallback_table)
+    end
     t = generate_table(Int(degree(K)); backend=backend)
-    cached_naive_point_count(f, K, t; backend=backend)
+    cached_naive_point_count(f, K, t; backend=backend, fallback_table=fallback_table)
 end
 
-cached_naive_point_count(f::MPolyRingElem; backend=_default_backend()) =
-    cached_naive_point_count(f, base_ring(f); backend=backend)
+cached_naive_point_count(f::MPolyRingElem; backend=_default_backend(), fallback_table=nothing) =
+    cached_naive_point_count(f, base_ring(f); backend=backend,
+                             fallback_table=fallback_table)
 
 function cached_naive_point_count(f::MPolyRingElem, K::FqField, ts::ZeroTables;
-                                  backend=nothing)
+                                  backend=nothing, fallback_table=nothing)
     q = Int(degree(K))
     (q < 1 || q > MAX_Q || ts.tables[q] === nothing) &&
         throw(ArgumentError("No table available for q=$q"))
     backend === nothing && (backend = _backend_of(ts.tables[q]))
-    cached_naive_point_count(f, K, ts.tables[q]; backend=backend)
+    cached_naive_point_count(f, K, ts.tables[q]; backend=backend,
+                             fallback_table=fallback_table)
 end
 
 # ------------------------------------------------------------
