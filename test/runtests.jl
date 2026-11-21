@@ -188,6 +188,65 @@ end
                        edges = vcat(edge_cases_no_w4()[1:3], edge_cases_w4()[1:3]))
     end
 
+    @testset "KernelAbstractions matched methods and selector" begin
+        KA = PointCounting.KernelAbstractions
+        backend = if KA.functional(PointCounting.Metal.MetalBackend())
+            PointCounting.Metal.MetalBackend()
+        else
+            PointCounting._default_backend()
+        end
+        @test KA.functional(backend)
+
+        R, (w, x, y, z) = polynomial_ring(GF(P), 4)
+        K = GF(P^2)
+        cubic = w^3*x + x^3*y + y^3*z + z^4
+        quartic = w^4 + x^4 + y^4 + z^4
+
+        cubic_expected = PointCounting.oscar_naive_point_count(cubic, K)
+        ztrace_table = PointCounting.generate_zech_leader_table(2; backend=backend)
+        zech_table = PointCounting.generate_zech_table(2; backend=backend)
+        @test PointCounting.ztrace_naive_point_count(cubic, K, ztrace_table;
+                                                       backend=backend) == cubic_expected
+        @test PointCounting.zech_naive_point_count(cubic, K, zech_table;
+                                                     backend=backend) == cubic_expected
+
+        quartic_expected = PointCounting.oscar_naive_point_count(quartic, K)
+        deg4_table = PointCounting.generate_deg4_table(2; backend=backend)
+        @test PointCounting.deg4table_naive_point_count(quartic, K, deg4_table;
+                                                          backend=backend) == quartic_expected
+        @test PointCounting.zech_naive_point_count_deg4(quartic, K, zech_table;
+                                                          backend=backend) == quartic_expected
+
+        selected = PointCounting.generate_tables(2; cubic=:zech, quartic=:gcd,
+                                                  backend=backend)
+        @test PointCounting.naive_point_count(cubic, K, selected;
+                                               cubic=:zech, quartic=:gcd,
+                                               backend=backend) == cubic_expected
+        @test PointCounting.naive_point_count(quartic, K, selected;
+                                               cubic=:zech, quartic=:gcd,
+                                               backend=backend) == quartic_expected
+
+        if backend isa PointCounting.Metal.MetalBackend
+            # A plane has Q²+Q+1 projective points. The q=10 and q=11 cases
+            # cross signed Int32 and UInt32 respectively without CPU enumeration.
+            for q_large in (10, 11)
+                K_large = GF(P^q_large)
+                expected_large = Int64(3)^(2q_large) + Int64(3)^q_large + 1
+                cubic_plane = x^4
+                trace_large = PointCounting.generate_zech_leader_table(q_large; backend=backend)
+                zech_large = PointCounting.generate_zech_table(q_large; backend=backend)
+                @test PointCounting.ztrace_naive_point_count(cubic_plane, K_large, trace_large;
+                                                               backend=backend) == expected_large
+                @test PointCounting.zech_naive_point_count(cubic_plane, K_large, zech_large;
+                                                             backend=backend) == expected_large
+
+                quartic_plane = w^4
+                @test PointCounting.zech_naive_point_count_deg4(quartic_plane, K_large, zech_large;
+                                                                  backend=backend) == expected_large
+            end
+        end
+    end
+
     # point counts computed from DeRham.jl
     @testset "specific point counts" begin
         tables = [generate_tables(r) for r in 1:11]
