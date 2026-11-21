@@ -21,9 +21,9 @@ const DEG4_TABLE_MAX_Q = 9      # (3^9)² UInt8 ≈ 387 MB on the GPU
 
 struct Deg4CachedTable
     leader::ZechLeaderTable
-    table2d::CuVector{UInt8}    # log-indexed: slot 0 = zero element, slot k+1 = α^k,
+    table2d::AbstractVector{UInt8} # log-indexed: slot 0 = zero element, slot k+1 = α^k,
                                 # entry[pslot*dim + rslot + 1] = #roots(u⁴+p'u²+u+r')
-    cbrt_log::CuVector{Int32}   # cbrt_log[k+1] = (k·3⁻¹) mod order = log of (α^k)^{1/3};
+    cbrt_log::AbstractVector{Int32} # cbrt_log[k+1] = (k·3⁻¹) mod order = log of (α^k)^{1/3};
                                 # replaces a per-thread 64-bit modulo with an O(1) lookup
     dim::Int64                  # = 3^q (number of slots per axis)
     inv3::Int64                 # 3⁻¹ mod (3^q − 1), for the cube root μ = q_lin^{1/3}
@@ -66,18 +66,18 @@ function compute_deg4_table_log(q::Int, ft::ZechFieldTable)
     table
 end
 
-function generate_deg4_table(q::Int)
+function generate_deg4_table(q::Int; backend=_default_backend())
     if q < 1 || q > DEG4_TABLE_MAX_Q
         throw(ArgumentError("generate_deg4_table: q=$q outside [1, $DEG4_TABLE_MAX_Q]"))
     end
-    leader = generate_zech_leader_table(q)
+    leader = generate_zech_leader_table(q; backend=backend)
     order  = Int64(3)^q - 1
     table  = compute_deg4_table_log(q, leader.field_table)
     inv3   = Int64(invmod(3, order == 0 ? 1 : order))   # order=0 only at q=1 → trivial
     dim    = order + 1
     # cube-root log table: μ = q_lin^{1/3} has log (q_lin·3⁻¹) mod order.
     cbrt   = Int32[Int32((k * inv3) % (order == 0 ? 1 : order)) for k in 0:order-1]
-    Deg4CachedTable(leader, CuArray(table), CuArray(cbrt), dim, inv3, q)
+    Deg4CachedTable(leader, _backend_copy(backend, table), _backend_copy(backend, cbrt), dim, inv3, q)
 end
 
 # ------------------------------------------------------------
@@ -246,7 +246,7 @@ function deg4table_npc_kernel_3d(counter,
                                                  table2d, cbrt_log, dim,
                                                  zech_table, half_order, order, q, q_pow)
 
-                acc += Int64(s * m0) * nroots
+                acc += Int64(s) * Int64(m0) * Int64(nroots)
             end
 
             x_lin += 1
@@ -312,7 +312,7 @@ end
 # ============================================================
 # Host function: deg4table_naive_point_count (quartic only)
 # ============================================================
-function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4CachedTable)
+function _deg4table_naive_point_count_cuda(f::MPolyRingElem, K::FqField, dt::Deg4CachedTable)
     p = Int(characteristic(K))
     @assert p == 3 "Only characteristic 3 is currently supported"
 
@@ -385,13 +385,13 @@ function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4Cache
 
     CUDA.synchronize()
 
-    return Int(Array(counter)[1]) + count_0d + count_1d
+    return Int(Base.checked_add(Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d)), Int64(count_1d)))
 end
 
 # Overload: (f, K) — build the table on the fly
-function deg4table_naive_point_count(f::MPolyRingElem, K::FqField)
+function _deg4table_naive_point_count_cuda_default(f::MPolyRingElem, K::FqField)
     dt = generate_deg4_table(Int(degree(K)))
     deg4table_naive_point_count(f, K, dt)
 end
 
-deg4table_naive_point_count(f::MPolyRingElem) = deg4table_naive_point_count(f, base_ring(f))
+_deg4table_naive_point_count_cuda_default_ring(f::MPolyRingElem) = _deg4table_naive_point_count_cuda_default(f, base_ring(f))

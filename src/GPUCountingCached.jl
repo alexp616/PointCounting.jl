@@ -13,8 +13,8 @@ const MAX_Q = 11
 # ============================================================
 
 struct ZeroTable
-    case1_table::CuVector{UInt8}     # size 3^q, indexed by element index (0-based)
-    case3b_table::CuVector{UInt8}    # size 3^q - 1, indexed by (element index - 1)
+    case1_table::AbstractVector{UInt8} # size 3^q, indexed by element index (0-based)
+    case3b_table::AbstractVector{UInt8} # size 3^q - 1, indexed by (element index - 1)
     q::Int
 end
 
@@ -77,7 +77,7 @@ function serialize_table(q::Int)
     nothing
 end
 
-function generate_table(q::Int)
+function generate_table(q::Int; backend=_default_backend())
     (q < 1 || q > MAX_Q) && throw(ArgumentError("Invalid q=$q, must be in [1, $MAX_Q]"))
 
     path = "serialized/cache_$q.jls"
@@ -90,13 +90,13 @@ function generate_table(q::Int)
         c3b = compute_case3b_table(q)
     end
 
-    ZeroTable(CuArray(c1), CuArray(c3b), q)
+    ZeroTable(_backend_copy(backend, c1), _backend_copy(backend, c3b), q)
 end
 
-function generate_tables()
+function generate_tables(; backend=_default_backend())
     tables = Vector{Union{Nothing, ZeroTable}}(nothing, MAX_Q)
     for q in 1:MAX_Q
-        tables[q] = generate_table(q)
+        tables[q] = generate_table(q; backend=backend)
     end
     ZeroTables(tables)
 end
@@ -409,7 +409,7 @@ end
 # ============================================================
 
 # Overload 3 (main implementation): with ZeroTable
-function cached_naive_point_count(f::MPolyRingElem, K::FqField, t::ZeroTable)
+function _cached_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZeroTable)
     p = Int(characteristic(K))
     @assert p == 3 "Only characteristic 3 is currently supported"
 
@@ -493,7 +493,7 @@ function cached_naive_point_count(f::MPolyRingElem, K::FqField, t::ZeroTable)
 
     CUDA.synchronize()
 
-    total = Int(Array(counter)[1]) + count_0d + count_1d
+    total = Base.checked_add(Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d)), Int64(count_1d))
     return total
 end
 
@@ -542,22 +542,22 @@ function _count_roots_1d_cpu(a::F, b::F, c::F, euler_exp::Int64,
 end
 
 # Overload 1: (f, K) — generate table on the fly
-function cached_naive_point_count(f::MPolyRingElem, K::FqField)
+function _cached_naive_point_count_cuda_default(f::MPolyRingElem, K::FqField)
     q = Int(degree(K))
     t = generate_table(q)
     cached_naive_point_count(f, K, t)
 end
 
 # Overload 2: (f) — use base ring
-function cached_naive_point_count(f::MPolyRingElem)
+function _cached_naive_point_count_cuda_default_ring(f::MPolyRingElem)
     cached_naive_point_count(f, base_ring(f))
 end
 
 # Overload 4: (f, K, ZeroTables)
-function cached_naive_point_count(f::MPolyRingElem, K::FqField, ts::ZeroTables)
+function _cached_naive_point_count_cuda_many(f::MPolyRingElem, K::FqField, ts::ZeroTables)
     q = Int(degree(K))
     if q < 1 || q > MAX_Q || ts.tables[q] === nothing
         throw(ArgumentError("No table available for q=$q"))
     end
-    cached_naive_point_count(f, K, ts.tables[q])
+    _cached_naive_point_count_cuda(f, K, ts.tables[q])
 end

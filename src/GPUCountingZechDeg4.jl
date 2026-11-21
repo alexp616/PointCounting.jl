@@ -136,7 +136,7 @@ function zech_npc_kernel_3d_deg4(counter,
                 nroots = _count_roots_deg4_zech(g0, g1, g2, g3, g4,
                                                  zech_table, half_order, order, q, q_pow)
 
-                acc += Int64(s * m0) * nroots
+                acc += Int64(s) * Int64(m0) * Int64(nroots)
             end
 
             x_lin += 1
@@ -284,7 +284,7 @@ end
 # Host function: degree-4 path
 # ============================================================
 
-function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCachedTable)
+function _zech_naive_point_count_deg4_cuda(f::MPolyRingElem, K::FqField, t::ZechCachedTable)
     q  = Int(degree(K))
     qn = Int64(3)^q
 
@@ -341,6 +341,6 @@ function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCached
 
     CUDA.synchronize()
 
-    total = Int(Array(counter)[1]) + count_0d + count_1d
+    total = Base.checked_add(Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d)), Int64(count_1d))
     return total
 end

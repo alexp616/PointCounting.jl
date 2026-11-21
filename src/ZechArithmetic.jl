@@ -11,6 +11,18 @@
 
 const ZECH_ZERO = Int32(-1)
 
+# Log indices are nonnegative and below `order`. Keep the common Int32
+# addition path, widening only if an Int32 sum wrapped at large supported
+# field orders.
+@inline function _zech_wrap_sum(a::Int32, b::Int32, order::Int32)
+    s = a + b
+    if s >= Int32(0)
+        return s >= order ? s - order : s
+    end
+    s64 = Int64(a) + Int64(b)
+    Int32(s64 >= order ? s64 - order : s64)
+end
+
 # ============================================================
 # Data structure: precomputed tables for a specific F_{3^n}
 # ============================================================
@@ -24,7 +36,7 @@ const ZECH_ZERO = Int32(-1)
 struct ZechFieldTable{T<:Union{UInt16, Int32}}
     log_table::Vector{Int32}       # size q: log_table[idx+1] = log_α(element at index idx)
     exp_table::Vector{Int32}       # size q-1: exp_table[i+1] = index of α^i
-    zech_table::CuVector{T}        # size q-1: zech_table[i+1] = log(α^i + 1), or `order`
+    zech_table::AbstractVector{T}  # size q-1: zech_table[i+1] = log(α^i + 1), or `order`
     order::Int32                    # q - 1
     half_order::Int32               # (q - 1) / 2
     q::Int64                        # 3^n
@@ -34,7 +46,7 @@ end
 # CPU table computation
 # ============================================================
 
-function compute_zech_field_table(n::Int)
+function compute_zech_field_table(n::Int; backend=_default_backend())
     mp = get_minpoly(n)
     FT = GF3Elem{n, mp}
     q = Int64(3)^n
@@ -84,7 +96,7 @@ function compute_zech_field_table(n::Int)
     ZechFieldTable(
         log_cpu,
         exp_cpu,
-        CuArray(zech_cpu),
+        _backend_copy(backend, zech_cpu),
         order,
         half_order,
         q
@@ -97,8 +109,7 @@ end
 
 @inline function zech_mul(a::Int32, b::Int32, order::Int32)
     (a == ZECH_ZERO || b == ZECH_ZERO) && return ZECH_ZERO
-    s = a + b
-    return s >= order ? s - order : s
+    _zech_wrap_sum(a, b, order)
 end
 
 @inline function zech_inv(a::Int32, order::Int32)
@@ -108,8 +119,7 @@ end
 
 @inline function zech_neg(a::Int32, half_order::Int32, order::Int32)
     a == ZECH_ZERO && return ZECH_ZERO
-    s = a + half_order
-    return s >= order ? s - order : s
+    _zech_wrap_sum(a, half_order, order)
 end
 
 @inline function zech_add(a::Int32, b::Int32, zech_table, order::Int32)
@@ -122,8 +132,7 @@ end
     end
     z = Int32(@inbounds zech_table[d + 1])
     z == order && return ZECH_ZERO   # sentinel: α^{a-b} + 1 = 0
-    s = b + z
-    return s >= order ? s - order : s
+    _zech_wrap_sum(b, z, order)
 end
 
 @inline function zech_sub(a::Int32, b::Int32, zech_table, half_order::Int32, order::Int32)

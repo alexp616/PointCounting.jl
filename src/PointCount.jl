@@ -18,45 +18,77 @@
 
 struct PointCountTable
     q::Int
-    cubic::Union{Nothing, ZechLeaderTable}
+    cubic::Union{Nothing, ZechLeaderTable, ZechCachedTable}
     quartic::Union{Nothing, Deg4CachedTable, ZechCachedTable}
+    backend::KernelAbstractions.Backend
+end
+
+# Preserve the original three-argument construction form for callers that
+# assemble a table from the public table builders.
+function PointCountTable(q::Int, cubic, quartic)
+    table = quartic === nothing ? cubic : quartic
+    backend = table === nothing ? _default_backend() : _backend_of(table)
+    PointCountTable(q, cubic, quartic, backend)
 end
 
 # ------------------------------------------------------------
 # Build the tables for the chosen cubic / quartic methods.
-#   cubic   ∈ {:ztrace (default), :generic}
+#   cubic   ∈ {:ztrace (default), :zech, :generic}
 #   quartic ∈ {:deg4table (default), :gcd, :generic}
 # The default pair shares a single ZechLeaderTable: the
 # Deg4CachedTable already embeds one in `.leader`, so we reuse it
 # for the cubic slot instead of building it twice.
 # ------------------------------------------------------------
-function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg4table)
+function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
+                         backend=_default_backend())
+    _validate_point_count_degree(q)
+    if cubic == :zech && quartic == :gcd
+        zt = generate_zech_table(q; backend=backend)
+        return PointCountTable(q, zt, zt, backend)
+    end
+
     if cubic == :ztrace && quartic == :deg4table
         if 1 <= q <= DEG4_TABLE_MAX_Q
-            qt = generate_deg4_table(q)
-            return PointCountTable(q, qt.leader, qt)   # shares one ZechLeaderTable
+            qt = generate_deg4_table(q; backend=backend)
+            return PointCountTable(q, qt.leader, qt, backend)   # shares one ZechLeaderTable
         else
             # q outside the deg4-table budget: build only the cubic table and
             # leave the quartic slot empty. A cubic (or swap-to-cubic) surface
             # still counts fine; an irreducibly quartic surface at this q errors
             # at call time in `_quartic_dispatch` (the q > DEG4_TABLE_MAX_Q cap).
-            return PointCountTable(q, generate_zech_leader_table(q), nothing)
+            return PointCountTable(q, generate_zech_leader_table(q; backend=backend), nothing, backend)
         end
     end
 
+    if quartic == :deg4table && q > DEG4_TABLE_MAX_Q
+        ct = if cubic == :ztrace
+            generate_zech_leader_table(q; backend=backend)
+        elseif cubic == :zech
+            generate_zech_table(q; backend=backend)
+        elseif cubic == :generic
+            nothing
+        else
+            throw(ArgumentError("generate_tables: unknown cubic method :$cubic " *
+                                "(expected :ztrace, :zech or :generic)"))
+        end
+        return PointCountTable(q, ct, nothing, backend)
+    end
+
     ct = if cubic == :ztrace
-        generate_zech_leader_table(q)
+        generate_zech_leader_table(q; backend=backend)
+    elseif cubic == :zech
+        generate_zech_table(q; backend=backend)
     elseif cubic == :generic
         nothing
     else
         throw(ArgumentError("generate_tables: unknown cubic method :$cubic " *
-                            "(expected :ztrace or :generic)"))
+                            "(expected :ztrace, :zech or :generic)"))
     end
 
     qt = if quartic == :deg4table
-        generate_deg4_table(q)
+        generate_deg4_table(q; backend=backend)
     elseif quartic == :gcd
-        generate_zech_table(q)
+        generate_zech_table(q; backend=backend)
     elseif quartic == :generic
         nothing
     else
@@ -64,7 +96,7 @@ function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg
                             "(expected :deg4table, :gcd or :generic)"))
     end
 
-    PointCountTable(q, ct, qt)
+    PointCountTable(q, ct, qt, backend)
 end
 
 # ------------------------------------------------------------
@@ -93,13 +125,15 @@ end
 # cubic path.
 # ------------------------------------------------------------
 function naive_point_count(f::MPolyRingElem, K::FqField, t::PointCountTable;
-                           cubic::Symbol = :ztrace, quartic::Symbol = :deg4table)
+                           cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
+                           backend=t.backend)
     q = Int(degree(K))
+    _validate_point_count_degree(q)
     if t.q != q
         throw(ArgumentError("PointCountTable q=$(t.q) does not match field degree $q"))
     end
 
-    cube_count(g) = _cubic_dispatch(g, K, t, cubic)
+    cube_count(g) = _cubic_dispatch(g, K, t, cubic; backend=backend)
 
     cw = coeff(f, [4, 0, 0, 0])
     if iszero(cw)
@@ -111,26 +145,30 @@ function naive_point_count(f::MPolyRingElem, K::FqField, t::PointCountTable;
     elseif iszero(coeff(f, [0, 0, 0, 4]))
         return cube_count(_swap_var1(f, 4))
     else
-        return _quartic_dispatch(f, K, t, quartic, q)
+        return _quartic_dispatch(f, K, t, quartic, q; backend=backend)
     end
 end
 
-function _cubic_dispatch(g::MPolyRingElem, K::FqField, t::PointCountTable, cubic::Symbol)
+function _cubic_dispatch(g::MPolyRingElem, K::FqField, t::PointCountTable, cubic::Symbol; backend=t.backend)
     if cubic == :ztrace
         t.cubic === nothing &&
             throw(ArgumentError("cubic=:ztrace needs a ZechLeaderTable; PointCountTable.cubic is empty " *
                                 "(build with generate_tables(q; cubic=:ztrace))"))
-        return ztrace_naive_point_count(g, K, t.cubic)
+        return ztrace_naive_point_count(g, K, t.cubic; backend=backend)
+    elseif cubic == :zech
+        t.cubic isa ZechCachedTable ||
+            throw(ArgumentError("cubic=:zech needs a ZechCachedTable; build with generate_tables(q; cubic=:zech)"))
+        return zech_naive_point_count(g, K, t.cubic; backend=backend)
     elseif cubic == :generic
-        return gpu_naive_point_count(g, K)
+        return gpu_naive_point_count(g, K; backend=backend)
     else
         throw(ArgumentError("naive_point_count: unknown cubic method :$cubic " *
-                            "(expected :ztrace or :generic)"))
+                            "(expected :ztrace, :zech or :generic)"))
     end
 end
 
 function _quartic_dispatch(f::MPolyRingElem, K::FqField, t::PointCountTable,
-                           quartic::Symbol, q::Int)
+                           quartic::Symbol, q::Int; backend=t.backend)
     if quartic == :deg4table
         if q > DEG4_TABLE_MAX_Q
             throw(ArgumentError("quartic=:deg4table is capped at q ≤ $DEG4_TABLE_MAX_Q " *
@@ -141,15 +179,15 @@ function _quartic_dispatch(f::MPolyRingElem, K::FqField, t::PointCountTable,
             throw(ArgumentError("quartic=:deg4table needs a Deg4CachedTable; PointCountTable.quartic " *
                                 "is $(t.quartic === nothing ? "empty" : "the wrong type") " *
                                 "(build with generate_tables(q; quartic=:deg4table))"))
-        return deg4table_naive_point_count(f, K, t.quartic)
+        return deg4table_naive_point_count(f, K, t.quartic; backend=backend)
     elseif quartic == :gcd
         t.quartic isa ZechCachedTable ||
             throw(ArgumentError("quartic=:gcd needs a ZechCachedTable; PointCountTable.quartic " *
                                 "is $(t.quartic === nothing ? "empty" : "the wrong type") " *
                                 "(build with generate_tables(q; quartic=:gcd))"))
-        return zech_naive_point_count_deg4(f, K, t.quartic)
+        return zech_naive_point_count_deg4(f, K, t.quartic; backend=backend)
     elseif quartic == :generic
-        return gpu_naive_point_count(f, K)
+        return gpu_naive_point_count(f, K; backend=backend)
     else
         throw(ArgumentError("naive_point_count: unknown quartic method :$quartic " *
                             "(expected :deg4table, :gcd or :generic)"))
@@ -159,9 +197,10 @@ end
 # Convenience overloads: build the tables on the fly (mirrors the
 # existing per-method (f, K) / (f) overloads).
 function naive_point_count(f::MPolyRingElem, K::FqField;
-                           cubic::Symbol = :ztrace, quartic::Symbol = :deg4table)
-    t = generate_tables(Int(degree(K)); cubic = cubic, quartic = quartic)
-    naive_point_count(f, K, t; cubic = cubic, quartic = quartic)
+                           cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
+                           backend=_default_backend())
+    t = generate_tables(Int(degree(K)); cubic = cubic, quartic = quartic, backend=backend)
+    naive_point_count(f, K, t; cubic = cubic, quartic = quartic, backend=backend)
 end
 
 naive_point_count(f::MPolyRingElem; kw...) = naive_point_count(f, base_ring(f); kw...)

@@ -11,7 +11,7 @@
 #                byte 0 (LSB) = ew, byte 1 = ex, byte 2 = ey, byte 3 = ez
 # ============================================================
 
-function poly_to_gpu(f::MPolyRingElem)
+function poly_to_host(f::MPolyRingElem)
     p  = Int(characteristic(base_ring(f)))
     cs = coefficients(f)
     es = exponents(f)
@@ -32,7 +32,12 @@ function poly_to_gpu(f::MPolyRingElem)
     end
 
     n_terms = length(coeffs_v)
-    return (CuArray(coeffs_v), CuArray(exps_v), Int32(n_terms))
+    return (coeffs_v, exps_v, Int32(n_terms))
+end
+
+function poly_to_gpu(f::MPolyRingElem)
+    coeffs, exps, n_terms = poly_to_host(f)
+    return (CuArray(coeffs), CuArray(exps), n_terms)
 end
 
 # ============================================================
@@ -223,7 +228,7 @@ end
 # Host function
 # ============================================================
 
-function gpu_naive_point_count(f::MPolyRingElem, K::FqField)
+function _gpu_naive_point_count_cuda(f::MPolyRingElem, K::FqField)
     p = Int(characteristic(K))
     @assert p == 3 "Only characteristic 3 is currently supported"
 
@@ -265,11 +270,11 @@ function gpu_naive_point_count(f::MPolyRingElem, K::FqField)
 
     CUDA.synchronize()
 
-    total = Int(Array(counter)[1]) + count_0d
+    total = Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d))
     return total
 end
 
-function gpu_naive_point_count(f::MPolyRingElem)
+function _gpu_naive_point_count_cuda_default_ring(f::MPolyRingElem)
     gpu_naive_point_count(f, base_ring(f))
 end
 

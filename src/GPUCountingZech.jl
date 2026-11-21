@@ -35,12 +35,12 @@ const ZECH_CHUNK = 16
 struct ZechCachedTable
     zero_table::ZeroTable
     field_table::ZechFieldTable
-    case1_log::CuVector{UInt8}      # size order+1: [1] = count for id=0, [k+2] = count for id=α^k
-    case3b_log::CuVector{UInt8}     # size order:   [k+1] = count for λ=α^k
-    leaders::CuVector{Int32}        # coset leader logs (ZECH_ZERO entry covers the zero element)
-    leader_sizes::CuVector{Int32}   # coset size s for each leader
-    leader_steps::CuVector{Int32}   # 3^s mod order for each leader
-    leader_reps::CuVector{Int32}    # q ÷ s for each leader
+    case1_log::AbstractVector{UInt8} # size order+1: [1] = count for id=0, [k+2] = count for id=α^k
+    case3b_log::AbstractVector{UInt8} # size order: [k+1] = count for λ=α^k
+    leaders::AbstractVector{Int32}   # coset leader logs (ZECH_ZERO entry covers the zero element)
+    leader_sizes::AbstractVector{Int32} # coset size s for each leader
+    leader_steps::AbstractVector{Int32} # 3^s mod order for each leader
+    leader_reps::AbstractVector{Int32} # q ÷ s for each leader
     n_leaders::Int64
     case1_cpu::Vector{UInt8}        # CPU copies of the element-indexed case tables,
     case3b_cpu::Vector{UInt8}       # used for the O(1) 1D-stratum lookup
@@ -88,9 +88,9 @@ end
 # Table generation
 # ============================================================
 
-function generate_zech_table(q::Int)
-    zt = generate_table(q)
-    ft = compute_zech_field_table(q)
+function generate_zech_table(q::Int; backend=_default_backend())
+    zt = generate_table(q; backend=backend)
+    ft = compute_zech_field_table(q; backend=backend)
 
     order = Int64(3)^q - 1
 
@@ -113,9 +113,9 @@ function generate_zech_table(q::Int)
     leaders, sizes, steps, reps = compute_frobenius_leaders(q)
 
     ZechCachedTable(zt, ft,
-                    CuArray(case1_log), CuArray(case3b_log),
-                    CuArray(leaders), CuArray(sizes),
-                    CuArray(steps), CuArray(reps),
+                    _backend_copy(backend, case1_log), _backend_copy(backend, case3b_log),
+                    _backend_copy(backend, leaders), _backend_copy(backend, sizes),
+                    _backend_copy(backend, steps), _backend_copy(backend, reps),
                     Int64(length(leaders)),
                     c1, c3b, q)
 end
@@ -352,7 +352,7 @@ function zech_npc_kernel_3d(counter,
                                             case3b_exp,
                                             half_order, order, q_pow)
 
-                acc += Int64(s * m0) * nroots
+                acc += Int64(s) * Int64(m0) * Int64(nroots)
             end
 
             x_lin += 1
@@ -474,7 +474,7 @@ end
 # ============================================================
 
 # Overload 3 (main implementation): with ZechCachedTable
-function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable)
+function _zech_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZechCachedTable)
     p = Int(characteristic(K))
     @assert p == 3 "Only characteristic 3 is currently supported"
 
@@ -499,7 +499,7 @@ function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable
         end
     end
     if has_w4
-        return zech_naive_point_count_deg4(f, K, t)
+        return _zech_naive_point_count_deg4_cuda(f, K, t)
     end
 
     mp  = get_minpoly(q)
@@ -569,7 +569,7 @@ function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable
 
     CUDA.synchronize()
 
-    total = Int(Array(counter)[1]) + count_0d + count_1d
+    total = Base.checked_add(Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d)), Int64(count_1d))
     return total
 end
 
@@ -605,13 +605,13 @@ function _count_roots_1d_table(a::F, b::F, c::F, euler_exp::Int64,
 end
 
 # Overload 1: (f, K) — generate table on the fly
-function zech_naive_point_count(f::MPolyRingElem, K::FqField)
+function _zech_naive_point_count_cuda_default(f::MPolyRingElem, K::FqField)
     q = Int(degree(K))
     t = generate_zech_table(q)
     zech_naive_point_count(f, K, t)
 end
 
 # Overload 2: (f) — use base ring
-function zech_naive_point_count(f::MPolyRingElem)
+function _zech_naive_point_count_cuda_default_ring(f::MPolyRingElem)
     zech_naive_point_count(f, base_ring(f))
 end

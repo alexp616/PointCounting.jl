@@ -27,11 +27,11 @@
 # ------------------------------------------------------------
 struct ZechLeaderTable
     field_table::ZechFieldTable
-    leaders::CuVector{Int32}
-    leader_sizes::CuVector{Int32}
-    leader_steps::CuVector{Int32}
-    leader_reps::CuVector{Int32}
-    trace_bits::CuVector{UInt32}    # bit k = 1 ⟺ Tr_{F_{3^q}/F_3}(α^k) == 0
+    leaders::AbstractVector{Int32}
+    leader_sizes::AbstractVector{Int32}
+    leader_steps::AbstractVector{Int32}
+    leader_reps::AbstractVector{Int32}
+    trace_bits::AbstractVector{UInt32} # bit k = 1 ⟺ Tr_{F_{3^q}/F_3}(α^k) == 0
     n_leaders::Int64
     q::Int
 end
@@ -66,14 +66,14 @@ function compute_trace_bits(q::Int, ft::ZechFieldTable)
     bits
 end
 
-function generate_zech_leader_table(q::Int)
-    ft = compute_zech_field_table(q)
+function generate_zech_leader_table(q::Int; backend=_default_backend())
+    ft = compute_zech_field_table(q; backend=backend)
     leaders, sizes, steps, reps = compute_frobenius_leaders(q)
     trace_bits = compute_trace_bits(q, ft)
     ZechLeaderTable(ft,
-                    CuArray(leaders), CuArray(sizes),
-                    CuArray(steps), CuArray(reps),
-                    CuArray(trace_bits),
+                    _backend_copy(backend, leaders), _backend_copy(backend, sizes),
+                    _backend_copy(backend, steps), _backend_copy(backend, reps),
+                    _backend_copy(backend, trace_bits),
                     Int64(length(leaders)), q)
 end
 
@@ -292,7 +292,7 @@ function ztrace_npc_kernel_3d(counter,
                                                  trace_bits, zech_table,
                                                  half_order, order, q_pow)
 
-                acc += Int64(s * m0) * nroots
+                acc += Int64(s) * Int64(m0) * Int64(nroots)
             end
 
             x_lin += 1
@@ -359,7 +359,7 @@ end
 # ============================================================
 # Host function: ztrace_naive_point_count (cubic only)
 # ============================================================
-function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTable)
+function _ztrace_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZechLeaderTable)
     p = Int(characteristic(K))
     @assert p == 3 "Only characteristic 3 is currently supported"
 
@@ -425,14 +425,14 @@ function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTab
 
     CUDA.synchronize()
 
-    return Int(Array(counter)[1]) + count_0d + count_1d
+    return Int(Base.checked_add(Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d)), Int64(count_1d)))
 end
 
 # Overload: (f, K) — build the lightweight table on the fly
-function ztrace_naive_point_count(f::MPolyRingElem, K::FqField)
+function _ztrace_naive_point_count_cuda_default(f::MPolyRingElem, K::FqField)
     t = generate_zech_leader_table(Int(degree(K)))
     ztrace_naive_point_count(f, K, t)
 end
 
 # Overload: (f) — use base ring
-ztrace_naive_point_count(f::MPolyRingElem) = ztrace_naive_point_count(f, base_ring(f))
+_ztrace_naive_point_count_cuda_default_ring(f::MPolyRingElem) = _ztrace_naive_point_count_cuda_default(f, base_ring(f))
