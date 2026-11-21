@@ -18,6 +18,7 @@ const JULIA_VERSION = string(VERSION)
 const KA_VERSION = string(Base.pkgversion(KA))
 const METAL_VERSION = string(Base.pkgversion(Metal))
 const RESULT_PATH = joinpath(@__DIR__, "metal-matched-results.csv")
+const CONVENIENCE_RESULT_PATH = joinpath(@__DIR__, "convenience-setup-results.csv")
 const SAMPLES = parse(Int, get(ENV, "POINTCOUNTING_BENCH_SAMPLES", "3"))
 
 function csv_cell(value)
@@ -75,6 +76,42 @@ function elapsed_table(f)
     value, (time_ns() - started) / 1e9
 end
 
+function measure_cubic_convenience_setup(f, K, q, surface, expected_count)
+    selected, table_setup_seconds = elapsed_table(() ->
+        PointCounting._generate_dispatch_tables(
+            f, q; cubic=:ztrace, quartic=:deg4table, backend=BACKEND))
+    selected.quartic === nothing || error("cubic convenience call selected a quartic table")
+    selected.cubic isa PointCounting.ZechLeaderTable ||
+        error("default Metal cubic fallback did not select a ZechLeaderTable")
+    stored_bytes = table_bytes(selected.cubic)
+
+    warm_count = PointCounting.naive_point_count(f, K; backend=BACKEND)
+    warm_count == expected_count || error("convenience count mismatch for $surface at q=$q")
+
+    samples_seconds = Float64[]
+    host_bytes = Int[]
+    for _ in 1:SAMPLES
+        timed = @timed PointCounting.naive_point_count(f, K; backend=BACKEND)
+        timed.value == expected_count || error("convenience count mismatch for $surface at q=$q")
+        push!(samples_seconds, timed.time)
+        push!(host_bytes, timed.bytes)
+    end
+    sorted = sort(samples_seconds)
+    middle = length(sorted) ÷ 2
+    median_seconds = isodd(length(sorted)) ? sorted[middle + 1] :
+                     (sorted[middle] + sorted[middle + 1]) / 2
+    row = [JULIA_VERSION, KA_VERSION, METAL_VERSION, DEVICE, q, surface,
+           "ztrace", "deg4table", expected_count, "none", table_setup_seconds,
+           stored_bytes, join(samples_seconds, ";"), minimum(samples_seconds),
+           median_seconds, maximum(host_bytes)]
+    open(CONVENIENCE_RESULT_PATH, "a") do io
+        println(io, join(csv_cell.(row), ","))
+    end
+    println("q=$q $surface convenience count=$expected_count " *
+            "quartic_table=none table_setup_seconds=$table_setup_seconds " *
+            "end_to_end_samples_seconds=$(join(samples_seconds, ';'))")
+end
+
 function seeded_surface(w, x, y, z, seed; include_w4)
     Random.seed!(seed)
     f = zero(w)
@@ -97,6 +134,9 @@ end
 
 open(RESULT_PATH, "w") do io
     println(io, "julia,kernelabstractions,metal,device,degree,surface,method,count,table_setup_seconds,table_storage_bytes,samples_ns,min_ns,median_ns,host_memory_bytes,host_allocations")
+end
+open(CONVENIENCE_RESULT_PATH, "w") do io
+    println(io, "julia,kernelabstractions,metal,device,degree,surface,cubic_method,quartic_selector,count,quartic_table,table_setup_seconds,table_storage_bytes,end_to_end_samples_seconds,min_seconds,median_seconds,host_memory_bytes")
 end
 
 println("Metal matched-input benchmark")
@@ -123,6 +163,9 @@ for q in (8, 10, 11)
                 ztrace_setup, table_bytes(ztrace_table))
         measure(zech_count, q, surface, "zech", () -> PointCounting.zech_naive_point_count(f, K, zech_table; backend=BACKEND),
                 zech_setup, table_bytes(zech_table))
+        if q == 8 && surface == "seeded-generic-cubic"
+            measure_cubic_convenience_setup(f, K, q, surface, ztrace_count)
+        end
     end
 end
 

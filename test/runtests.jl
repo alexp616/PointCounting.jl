@@ -204,6 +204,22 @@ end
         quartic = w^4 + x^4 + y^4 + z^4
 
         cubic_expected = PointCounting.oscar_naive_point_count(cubic, K)
+        cubic_dispatch_tables = PointCounting._generate_dispatch_tables(
+            cubic, 2; cubic=:ztrace, quartic=:deg4table, backend=backend)
+        @test cubic_dispatch_tables.cubic isa PointCounting.ZechLeaderTable
+        @test cubic_dispatch_tables.quartic === nothing
+        @test PointCounting.naive_point_count(cubic, K; backend=backend) == cubic_expected
+        @test_throws ArgumentError PointCounting.naive_point_count(
+            cubic, K; cubic=:ztrace, quartic=:unknown, backend=backend)
+
+        cubic_swap = w^4 + x^3*y + y^3*z + z^4
+        cubic_swap_expected = PointCounting.oscar_naive_point_count(cubic_swap, K)
+        cubic_swap_tables = PointCounting._generate_dispatch_tables(
+            cubic_swap, 2; cubic=:ztrace, quartic=:deg4table, backend=backend)
+        @test cubic_swap_tables.quartic === nothing
+        @test PointCounting.naive_point_count(cubic_swap, K; backend=backend) ==
+              cubic_swap_expected
+
         ztrace_table = PointCounting.generate_zech_leader_table(2; backend=backend)
         zech_table = PointCounting.generate_zech_table(2; backend=backend)
         @test PointCounting.ztrace_naive_point_count(cubic, K, ztrace_table;
@@ -212,6 +228,11 @@ end
                                                      backend=backend) == cubic_expected
 
         quartic_expected = PointCounting.oscar_naive_point_count(quartic, K)
+        quartic_dispatch_tables = PointCounting._generate_dispatch_tables(
+            quartic, 2; cubic=:ztrace, quartic=:deg4table, backend=backend)
+        @test quartic_dispatch_tables.cubic === nothing
+        @test quartic_dispatch_tables.quartic isa PointCounting.Deg4CachedTable
+        @test PointCounting.naive_point_count(quartic, K; backend=backend) == quartic_expected
         deg4_table = PointCounting.generate_deg4_table(2; backend=backend)
         @test PointCounting.deg4table_naive_point_count(quartic, K, deg4_table;
                                                           backend=backend) == quartic_expected
@@ -277,11 +298,21 @@ end
                                                                   backend=backend) == expected
                 @test PointCounting.zech_naive_point_count_deg4(f, K, zech_table;
                                                                   backend=backend) == expected
+                @test PointCounting.cached_naive_point_count(
+                    f, K, metal_zero_table; backend=backend,
+                    fallback_table=zech_table) == expected
+                @test PointCounting.cached_naive_point_count(
+                    f, K, metal_zero_table; backend=backend,
+                    fallback_table=deg4_table) == expected
             end
         end
 
         selected = PointCounting.generate_tables(2; cubic=:zech, quartic=:gcd,
                                                   backend=backend)
+        @test PointCounting.naive_point_count(cubic, K; cubic=:zech, quartic=:gcd,
+                                               backend=backend) == cubic_expected
+        @test PointCounting.naive_point_count(quartic, K; cubic=:zech, quartic=:gcd,
+                                               backend=backend) == quartic_expected
         @test PointCounting.naive_point_count(cubic, K, selected;
                                                cubic=:zech, quartic=:gcd,
                                                backend=backend) == cubic_expected

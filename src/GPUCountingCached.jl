@@ -344,28 +344,14 @@ function cached_npc_kernel_3d(counter,
                                q_pow::Int64,
                                total_pairs::Int64,
                                ::Val{FT}) where FT
-    _N = GF3_field_degree(FT)
-    q = Int64(3)^_N
-
     tid    = (blockIdx().x - 1) * blockDim().x + threadIdx().x
     stride = gridDim().x * blockDim().x
 
     i = Int64(tid)
     while i <= total_pairs
-        x_idx = (i - 1) % q
-        y_idx = (i - 1) ÷ q
-
-        x0 = index_to_gf3elem(Int64(x_idx), FT)
-        y0 = index_to_gf3elem(Int64(y_idx), FT)
-
-        g0, g1, g2, g3 = _build_g_cached(f_coeffs, f_exps, n_terms, x0, y0)
-
-        nroots = _count_roots_cached(g0, g1, g2, g3,
-                                      case1_table, case3b_table,
-                                      euler_exp, frob_iters, q_pow,
-                                      Val(FT))
-
-        CUDA.@atomic counter[] += nroots
+        CUDA.@atomic counter[] += _cached_3d_fiber_count(
+            i, f_coeffs, f_exps, n_terms, case1_table, case3b_table,
+            euler_exp, frob_iters, q_pow, FT)
 
         i += stride
     end
@@ -388,16 +374,9 @@ function cached_npc_kernel_2d(counter,
 
     i = Int64(tid)
     while i <= total_elems
-        x0 = index_to_gf3elem(i - 1, FT)
-
-        g0, g1, g2, g3 = _build_g_2d_cached(f_coeffs, f_exps, n_terms, x0)
-
-        nroots = _count_roots_cached(g0, g1, g2, g3,
-                                      case1_table, case3b_table,
-                                      euler_exp, frob_iters, q_pow,
-                                      Val(FT))
-
-        CUDA.@atomic counter[] += nroots
+        CUDA.@atomic counter[] += _cached_2d_fiber_count(
+            i, f_coeffs, f_exps, n_terms, case1_table, case3b_table,
+            euler_exp, frob_iters, q_pow, FT)
 
         i += stride
     end

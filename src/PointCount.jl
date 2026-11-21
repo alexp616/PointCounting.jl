@@ -247,10 +247,65 @@ end
 
 # Convenience overloads: build the tables on the fly (mirrors the
 # existing per-method (f, K) / (f) overloads).
+function _validate_point_count_methods(cubic::Symbol, quartic::Symbol)
+    cubic in (:ztrace, :zech, :generic) ||
+        throw(ArgumentError("generate_tables: unknown cubic method :$cubic " *
+                            "(expected :ztrace, :zech or :generic)"))
+    quartic in (:deg4table, :gcd, :generic) ||
+        throw(ArgumentError("generate_tables: unknown quartic method :$quartic " *
+                            "(expected :deg4table, :gcd or :generic)"))
+    nothing
+end
+
+function _generate_dispatch_tables(f::MPolyRingElem, q::Int;
+                                   cubic::Symbol, quartic::Symbol, backend)
+    _validate_point_count_degree(q)
+    _validate_point_count_methods(cubic, quartic)
+
+    if can_use_cubic(f)
+        cubic_table = if cubic == :ztrace
+            generate_zech_leader_table(q; backend=backend)
+        elseif cubic == :zech
+            generate_zech_table(q; backend=backend)
+        elseif backend isa Metal.MetalBackend
+            # Metal's generic polynomial evaluator uses an exact Zech fallback.
+            # Match the configured selector where possible while never building
+            # an unrelated quartic table for a cubic input.
+            quartic == :deg4table || q > MAX_Q ?
+                generate_zech_leader_table(q; backend=backend) :
+                generate_zech_table(q; backend=backend)
+        else
+            nothing
+        end
+        return PointCountTable(q, cubic_table, nothing, backend)
+    end
+
+    quartic_table = if quartic == :deg4table
+        q <= DEG4_TABLE_MAX_Q ? generate_deg4_table(q; backend=backend) : nothing
+    elseif quartic == :gcd
+        generate_zech_table(q; backend=backend)
+    elseif backend isa Metal.MetalBackend
+        # Preserve the Metal generic fallback selected by generate_tables:
+        # ztrace uses the table method where supported, while the other
+        # selectors use the Zech Frobenius/GCD table.
+        if cubic == :ztrace && q <= DEG4_TABLE_MAX_Q
+            generate_deg4_table(q; backend=backend)
+        elseif q <= MAX_Q
+            generate_zech_table(q; backend=backend)
+        else
+            nothing
+        end
+    else
+        nothing
+    end
+    PointCountTable(q, nothing, quartic_table, backend)
+end
+
 function naive_point_count(f::MPolyRingElem, K::FqField;
                            cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
                            backend=_default_backend())
-    t = generate_tables(Int(degree(K)); cubic = cubic, quartic = quartic, backend=backend)
+    t = _generate_dispatch_tables(f, Int(degree(K));
+                                  cubic=cubic, quartic=quartic, backend=backend)
     naive_point_count(f, K, t; cubic = cubic, quartic = quartic, backend=backend)
 end
 

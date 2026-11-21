@@ -63,11 +63,15 @@ and Frobenius/GCD methods require case tables limited to degree 11, while the
 quadratic-size quartic table method is limited to degree 9. The trace cubic
 method avoids the cached case tables and supports degrees through the Int64
 counting limit, subject to its field and trace-table construction cost. Above
-degree 9, `generate_tables` builds only the cubic table and leaves the quartic
-slot empty. The Metal generic quartic fallback uses the Zech Frobenius/GCD
-method and therefore inherits its degree-11 table limit. Closed-form plane
-counts are above `typemax(Int32)` at degree 10 and above `typemax(UInt32)` at
-degree 11; both fit Int64.
+degree 9, the default `quartic=:deg4table` selector leaves the quartic slot
+empty because that table is capped at degree 9. This does not apply to
+`quartic=:gcd`, which builds Zech data through degree 11. The convenience
+`naive_point_count(f, K)` overload selects tables after checking whether the
+surface dispatches as cubic (including a coordinate swap) or quartic, so a
+cubic call does not build an unused degree-four table. The Metal generic
+quartic fallback uses the Zech Frobenius/GCD method and therefore inherits its
+degree-11 table limit. Closed-form plane counts are above `typemax(Int32)` at
+degree 10 and above `typemax(UInt32)` at degree 11; both fit Int64.
 
 The portability lead was checked against [KernelIntrinsics.jl's upstream
 project metadata](https://github.com/epilliat/KernelIntrinsics.jl/blob/main/Project.toml)
