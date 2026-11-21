@@ -33,10 +33,10 @@ end
 # which is representable in both element types.
 # log/exp tables are only needed host-side (building log-indexed case
 # tables), so they stay on the CPU.
-struct ZechFieldTable{T<:Union{UInt16, Int32}}
+struct ZechFieldTable{T<:Union{UInt16, Int32}, V<:AbstractVector{T}}
     log_table::Vector{Int32}       # size q: log_table[idx+1] = log_α(element at index idx)
     exp_table::Vector{Int32}       # size q-1: exp_table[i+1] = index of α^i
-    zech_table::AbstractVector{T}  # size q-1: zech_table[i+1] = log(α^i + 1), or `order`
+    zech_table::V                  # size q-1: zech_table[i+1] = log(α^i + 1), or `order`
     order::Int32                    # q - 1
     half_order::Int32               # (q - 1) / 2
     q::Int64                        # 3^n

@@ -19,11 +19,11 @@
 
 const DEG4_TABLE_MAX_Q = 9      # (3^9)² UInt8 ≈ 387 MB on the GPU
 
-struct Deg4CachedTable
-    leader::ZechLeaderTable
-    table2d::AbstractVector{UInt8} # log-indexed: slot 0 = zero element, slot k+1 = α^k,
+struct Deg4CachedTable{LT<:ZechLeaderTable, T<:AbstractVector{UInt8}, C<:AbstractVector{Int32}}
+    leader::LT
+    table2d::T # log-indexed: slot 0 = zero element, slot k+1 = α^k,
                                 # entry[pslot*dim + rslot + 1] = #roots(u⁴+p'u²+u+r')
-    cbrt_log::AbstractVector{Int32} # cbrt_log[k+1] = (k·3⁻¹) mod order = log of (α^k)^{1/3};
+    cbrt_log::C # cbrt_log[k+1] = (k·3⁻¹) mod order = log of (α^k)^{1/3};
                                 # replaces a per-thread 64-bit modulo with an O(1) lookup
     dim::Int64                  # = 3^q (number of slots per axis)
     inv3::Int64                 # 3⁻¹ mod (3^q − 1), for the cube root μ = q_lin^{1/3}

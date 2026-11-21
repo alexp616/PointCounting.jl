@@ -16,11 +16,13 @@
 # (the `:generic` escape hatch = `gpu_naive_point_count`).
 # ============================================================
 
-struct PointCountTable
+struct PointCountTable{C<:Union{Nothing, ZechLeaderTable, ZechCachedTable},
+                       Q<:Union{Nothing, Deg4CachedTable, ZechCachedTable},
+                       B<:KernelAbstractions.Backend}
     q::Int
-    cubic::Union{Nothing, ZechLeaderTable, ZechCachedTable}
-    quartic::Union{Nothing, Deg4CachedTable, ZechCachedTable}
-    backend::KernelAbstractions.Backend
+    cubic::C
+    quartic::Q
+    backend::B
 end
 
 # Preserve the original three-argument construction form for callers that

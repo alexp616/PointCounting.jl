@@ -32,15 +32,18 @@ const ZECH_CHUNK = 16
 # log-indexed tables and Frobenius coset leaders
 # ============================================================
 
-struct ZechCachedTable
-    zero_table::ZeroTable
-    field_table::ZechFieldTable
-    case1_log::AbstractVector{UInt8} # size order+1: [1] = count for id=0, [k+2] = count for id=α^k
-    case3b_log::AbstractVector{UInt8} # size order: [k+1] = count for λ=α^k
-    leaders::AbstractVector{Int32}   # coset leader logs (ZECH_ZERO entry covers the zero element)
-    leader_sizes::AbstractVector{Int32} # coset size s for each leader
-    leader_steps::AbstractVector{Int32} # 3^s mod order for each leader
-    leader_reps::AbstractVector{Int32} # q ÷ s for each leader
+struct ZechCachedTable{ZT<:ZeroTable, FT<:ZechFieldTable,
+                       C1<:AbstractVector{UInt8}, C3<:AbstractVector{UInt8},
+                       L<:AbstractVector{Int32}, S<:AbstractVector{Int32},
+                       ST<:AbstractVector{Int32}, R<:AbstractVector{Int32}}
+    zero_table::ZT
+    field_table::FT
+    case1_log::C1 # size order+1: [1] = count for id=0, [k+2] = count for id=α^k
+    case3b_log::C3 # size order: [k+1] = count for λ=α^k
+    leaders::L   # coset leader logs (ZECH_ZERO entry covers the zero element)
+    leader_sizes::S # coset size s for each leader
+    leader_steps::ST # 3^s mod order for each leader
+    leader_reps::R # q ÷ s for each leader
     n_leaders::Int64
     case1_cpu::Vector{UInt8}        # CPU copies of the element-indexed case tables,
     case3b_cpu::Vector{UInt8}       # used for the O(1) 1D-stratum lookup

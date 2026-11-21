@@ -25,13 +25,15 @@
 # per-thread trace LOOP (q−1 64-bit mods + q−1 table lookups for
 # ~half the threads), which profiling showed dominates at high q.
 # ------------------------------------------------------------
-struct ZechLeaderTable
-    field_table::ZechFieldTable
-    leaders::AbstractVector{Int32}
-    leader_sizes::AbstractVector{Int32}
-    leader_steps::AbstractVector{Int32}
-    leader_reps::AbstractVector{Int32}
-    trace_bits::AbstractVector{UInt32} # bit k = 1 ⟺ Tr_{F_{3^q}/F_3}(α^k) == 0
+struct ZechLeaderTable{FT<:ZechFieldTable, L<:AbstractVector{Int32},
+                       S<:AbstractVector{Int32}, ST<:AbstractVector{Int32},
+                       R<:AbstractVector{Int32}, TB<:AbstractVector{UInt32}}
+    field_table::FT
+    leaders::L
+    leader_sizes::S
+    leader_steps::ST
+    leader_reps::R
+    trace_bits::TB # bit k = 1 ⟺ Tr_{F_{3^q}/F_3}(α^k) == 0
     n_leaders::Int64
     q::Int
 end

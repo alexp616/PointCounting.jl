@@ -12,14 +12,14 @@ const MAX_Q = 11
 # Data structures
 # ============================================================
 
-struct ZeroTable
-    case1_table::AbstractVector{UInt8} # size 3^q, indexed by element index (0-based)
-    case3b_table::AbstractVector{UInt8} # size 3^q - 1, indexed by (element index - 1)
+struct ZeroTable{A<:AbstractVector{UInt8}, B<:AbstractVector{UInt8}}
+    case1_table::A # size 3^q, indexed by element index (0-based)
+    case3b_table::B # size 3^q - 1, indexed by (element index - 1)
     q::Int
 end
 
-struct ZeroTables
-    tables::Vector{Union{Nothing, ZeroTable}}   # length MAX_Q
+struct ZeroTables{T<:AbstractVector}
+    tables::T   # length MAX_Q
 end
 
 # ============================================================
