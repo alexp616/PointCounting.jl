@@ -40,17 +40,28 @@ end
 # Generic exact-evaluation reference implementation.
 # CUDA continues to use the original CUDA kernels unchanged.
 # ------------------------------------------------------------
-function gpu_naive_point_count(f::MPolyRingElem, K::FqField; backend=_default_backend())
+function gpu_naive_point_count(f::MPolyRingElem, K::FqField;
+                              backend=_default_backend(), table=nothing)
     _validate_point_count_degree(Int(degree(K)))
     _is_cuda_backend(backend) && return _gpu_naive_point_count_cuda(f, K)
     if backend isa Metal.MetalBackend
         q = Int(degree(K))
         if _has_w4_term(f)
-            t = generate_zech_table(q; backend=backend)
-            return zech_naive_point_count_deg4(f, K, t; backend=backend)
+            t = table === nothing ? generate_zech_table(q; backend=backend) : table
+            if t isa Deg4CachedTable
+                return deg4table_naive_point_count(f, K, t; backend=backend)
+            elseif t isa ZechCachedTable
+                return zech_naive_point_count_deg4(f, K, t; backend=backend)
+            end
+            throw(ArgumentError("Metal generic quartic fallback needs a Deg4CachedTable or ZechCachedTable"))
         end
-        t = generate_zech_leader_table(q; backend=backend)
-        return ztrace_naive_point_count(f, K, t; backend=backend)
+        t = table === nothing ? generate_zech_leader_table(q; backend=backend) : table
+        if t isa ZechLeaderTable
+            return ztrace_naive_point_count(f, K, t; backend=backend)
+        elseif t isa ZechCachedTable
+            return zech_naive_point_count(f, K, t; backend=backend)
+        end
+        throw(ArgumentError("Metal generic cubic fallback needs a ZechLeaderTable or ZechCachedTable"))
     end
     characteristic(K) == 3 || throw(ArgumentError("Only characteristic 3 is currently supported"))
 
@@ -146,10 +157,11 @@ cached_naive_point_count(f::MPolyRingElem; backend=_default_backend()) =
     cached_naive_point_count(f, base_ring(f); backend=backend)
 
 function cached_naive_point_count(f::MPolyRingElem, K::FqField, ts::ZeroTables;
-                                  backend=_default_backend())
+                                  backend=nothing)
     q = Int(degree(K))
     (q < 1 || q > MAX_Q || ts.tables[q] === nothing) &&
         throw(ArgumentError("No table available for q=$q"))
+    backend === nothing && (backend = _backend_of(ts.tables[q]))
     cached_naive_point_count(f, K, ts.tables[q]; backend=backend)
 end
 
@@ -266,6 +278,7 @@ function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCached
     _validate_point_count_degree(Int(degree(K)))
     _require_table_backend(backend, t)
     _is_cuda_backend(backend) && return _zech_naive_point_count_deg4_cuda(f, K, t)
+    characteristic(K) == 3 || throw(ArgumentError("Only characteristic 3 is currently supported"))
     q = Int(degree(K))
     qn = Int64(3)^q
     ft = t.field_table
@@ -304,6 +317,7 @@ function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4Cache
     _validate_point_count_degree(Int(degree(K)))
     _require_table_backend(backend, dt)
     _is_cuda_backend(backend) && return _deg4table_naive_point_count_cuda(f, K, dt)
+    characteristic(K) == 3 || throw(ArgumentError("Only characteristic 3 is currently supported"))
     q = Int(degree(K))
     q <= DEG4_TABLE_MAX_Q || throw(ArgumentError("deg4table is capped at q ≤ $DEG4_TABLE_MAX_Q"))
     dt.q == q || throw(ArgumentError("Deg4CachedTable q=$(dt.q) does not match field degree $q"))

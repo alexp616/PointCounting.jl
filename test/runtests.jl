@@ -190,10 +190,11 @@ end
 
     @testset "KernelAbstractions matched methods and selector" begin
         KA = PointCounting.KernelAbstractions
+        # Keep the fallback explicit so CUDA-only hosts still exercise the portable KA kernels.
         backend = if KA.functional(PointCounting.Metal.MetalBackend())
             PointCounting.Metal.MetalBackend()
         else
-            PointCounting._default_backend()
+            KA.CPU()
         end
         @test KA.functional(backend)
 
@@ -216,6 +217,30 @@ end
                                                           backend=backend) == quartic_expected
         @test PointCounting.zech_naive_point_count_deg4(quartic, K, zech_table;
                                                           backend=backend) == quartic_expected
+
+        reusable = PointCounting.PointCountTable(2, ztrace_table, deg4_table)
+        @test PointCounting.naive_point_count(cubic, K, reusable;
+                                               cubic=:generic, quartic=:generic,
+                                               backend=backend) == cubic_expected
+        @test PointCounting.naive_point_count(quartic, K, reusable;
+                                               cubic=:generic, quartic=:generic,
+                                               backend=backend) == quartic_expected
+
+        K_other = GF(5^2)
+        @test_throws ArgumentError PointCounting.zech_naive_point_count_deg4(
+            quartic, K_other, zech_table; backend=backend)
+        @test_throws ArgumentError PointCounting.deg4table_naive_point_count(
+            quartic, K_other, deg4_table; backend=backend)
+        @test_throws ArgumentError PointCounting.gpu_naive_point_count(
+            quartic, K_other; backend=backend)
+        @test_throws ArgumentError PointCounting.naive_point_count(
+            quartic, K_other, reusable; cubic=:generic, quartic=:generic,
+            backend=backend)
+
+        cpu_backend = KA.CPU()
+        cpu_zero_table = PointCounting.generate_table(2; backend=cpu_backend)
+        cpu_zero_tables = PointCounting.ZeroTables([nothing, cpu_zero_table])
+        @test PointCounting.cached_naive_point_count(cubic, K, cpu_zero_tables) == cubic_expected
 
         selected = PointCounting.generate_tables(2; cubic=:zech, quartic=:gcd,
                                                   backend=backend)

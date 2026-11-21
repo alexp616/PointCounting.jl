@@ -162,7 +162,7 @@ function _cubic_dispatch(g::MPolyRingElem, K::FqField, t::PointCountTable, cubic
             throw(ArgumentError("cubic=:zech needs a ZechCachedTable; build with generate_tables(q; cubic=:zech)"))
         return zech_naive_point_count(g, K, t.cubic; backend=backend)
     elseif cubic == :generic
-        return gpu_naive_point_count(g, K; backend=backend)
+        return gpu_naive_point_count(g, K; backend=backend, table=t.cubic)
     else
         throw(ArgumentError("naive_point_count: unknown cubic method :$cubic " *
                             "(expected :ztrace, :zech or :generic)"))
@@ -189,7 +189,7 @@ function _quartic_dispatch(f::MPolyRingElem, K::FqField, t::PointCountTable,
                                 "(build with generate_tables(q; quartic=:gcd))"))
         return zech_naive_point_count_deg4(f, K, t.quartic; backend=backend)
     elseif quartic == :generic
-        return gpu_naive_point_count(f, K; backend=backend)
+        return gpu_naive_point_count(f, K; backend=backend, table=t.quartic)
     else
         throw(ArgumentError("naive_point_count: unknown quartic method :$quartic " *
                             "(expected :deg4table, :gcd or :generic)"))
