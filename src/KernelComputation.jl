@@ -152,6 +152,24 @@ end
     (g0, g1, g2, g3)
 end
 
+@inline function _zech_cubic_y_coefficients_at(y_coefficients, leader::Int64)
+    h0 = @inbounds y_coefficients[leader, 1]
+    h1 = @inbounds y_coefficients[leader, 2]
+    h2 = @inbounds y_coefficients[leader, 3]
+    h3 = @inbounds y_coefficients[leader, 4]
+    h4 = @inbounds y_coefficients[leader, 5]
+    h5 = @inbounds y_coefficients[leader, 6]
+    h6 = @inbounds y_coefficients[leader, 7]
+    h7 = @inbounds y_coefficients[leader, 8]
+    h8 = @inbounds y_coefficients[leader, 9]
+    h9 = @inbounds y_coefficients[leader, 10]
+    h10 = @inbounds y_coefficients[leader, 11]
+    h11 = @inbounds y_coefficients[leader, 12]
+    h12 = @inbounds y_coefficients[leader, 13]
+    h13 = @inbounds y_coefficients[leader, 14]
+    (h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13)
+end
+
 @inline _zech_cubic_root_count(::Val{:zech}, g0, g1, g2, g3, trace_bits,
                                zech_table, case1_log, case3b_log,
                                case3b_exp::Int64, half_order::Int32,
@@ -167,7 +185,7 @@ end
                             half_order, order, q_pow)
 
 @inline function _zech_cubic_chunk_count(::Val{METHOD}, item::Int64,
-                                         f_coeffs, f_exps, n_terms::Int32,
+                                         y_coefficients,
                                          zech_table, leaders, leader_sizes,
                                          leader_steps, leader_reps,
                                          case1_log, case3b_log, trace_bits,
@@ -178,12 +196,10 @@ end
     lidx = (item - 1) ÷ chunks_per_leader
     cidx = (item - 1) % chunks_per_leader
     x_lin = cidx * ZECH_CHUNK
-    ky = @inbounds leaders[lidx + 1]
     s = @inbounds leader_sizes[lidx + 1]
     t_step = @inbounds leader_steps[lidx + 1]
     reps = @inbounds leader_reps[lidx + 1]
-    h = _zech_cubic_y_coefficients(f_coeffs, f_exps, n_terms, ky,
-                                   zech_table, half_order, order)
+    h = _zech_cubic_y_coefficients_at(y_coefficients, lidx + 1)
 
     total = Int64(0)
     x_end = min(x_lin + ZECH_CHUNK, q_pow)
@@ -300,6 +316,25 @@ end
     (g0, g1, g2, g3, h[15])
 end
 
+@inline function _zech_quartic_y_coefficients_at(y_coefficients, leader::Int64)
+    h0 = @inbounds y_coefficients[leader, 1]
+    h1 = @inbounds y_coefficients[leader, 2]
+    h2 = @inbounds y_coefficients[leader, 3]
+    h3 = @inbounds y_coefficients[leader, 4]
+    h4 = @inbounds y_coefficients[leader, 5]
+    h5 = @inbounds y_coefficients[leader, 6]
+    h6 = @inbounds y_coefficients[leader, 7]
+    h7 = @inbounds y_coefficients[leader, 8]
+    h8 = @inbounds y_coefficients[leader, 9]
+    h9 = @inbounds y_coefficients[leader, 10]
+    h10 = @inbounds y_coefficients[leader, 11]
+    h11 = @inbounds y_coefficients[leader, 12]
+    h12 = @inbounds y_coefficients[leader, 13]
+    h13 = @inbounds y_coefficients[leader, 14]
+    h14 = @inbounds y_coefficients[leader, 15]
+    (h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14)
+end
+
 @inline _zech_quartic_root_count(::Val{:gcd}, g0, g1, g2, g3, g4,
                                  table2d, cbrt_log, dim::Int64,
                                  zech_table, half_order::Int32,
@@ -316,7 +351,7 @@ end
                             half_order, order, q, q_pow)
 
 @inline function _zech_quartic_chunk_count(::Val{METHOD}, item::Int64,
-                                           f_coeffs, f_exps, n_terms::Int32,
+                                           y_coefficients,
                                            zech_table, table2d, cbrt_log,
                                            dim::Int64, leaders, leader_sizes,
                                            leader_steps, leader_reps,
@@ -326,12 +361,10 @@ end
     lidx = (item - 1) ÷ chunks_per_leader
     cidx = (item - 1) % chunks_per_leader
     x_lin = cidx * ZECH_CHUNK
-    ky = @inbounds leaders[lidx + 1]
     s = @inbounds leader_sizes[lidx + 1]
     t_step = @inbounds leader_steps[lidx + 1]
     reps = @inbounds leader_reps[lidx + 1]
-    h = _zech_quartic_y_coefficients(f_coeffs, f_exps, n_terms, ky,
-                                     zech_table, half_order, order)
+    h = _zech_quartic_y_coefficients_at(y_coefficients, lidx + 1)
 
     total = Int64(0)
     x_end = min(x_lin + ZECH_CHUNK, q_pow)

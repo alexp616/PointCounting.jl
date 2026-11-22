@@ -5,6 +5,10 @@ default when `CUDA.functional()` is true; otherwise the package selects a
 functional Metal backend, then KernelAbstractions' CPU backend. A caller can
 select a backend explicitly:
 
+Metal.jl is optional. Add it to the active Julia environment with
+`Pkg.add("Metal")` to enable Metal; PointCounting loads and uses its CPU/CUDA
+paths when Metal is not installed.
+
 ```julia
 using PointCounting, Metal, KernelAbstractions, GaloisFields
 

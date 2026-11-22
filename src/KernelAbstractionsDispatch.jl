@@ -44,7 +44,7 @@ function gpu_naive_point_count(f::MPolyRingElem, K::FqField;
                               backend=_default_backend(), table=nothing)
     _validate_point_count_degree(Int(degree(K)))
     _is_cuda_backend(backend) && return _gpu_naive_point_count_cuda(f, K)
-    if backend isa Metal.MetalBackend
+    if _is_metal_backend(backend)
         q = Int(degree(K))
         if _has_w4_term(f)
             t = table === nothing ? generate_zech_table(q; backend=backend) : table
@@ -95,10 +95,10 @@ function cached_naive_point_count(f::MPolyRingElem, K::FqField, t::ZeroTable;
                                   backend=_backend_of(t), fallback_table=nothing)
     _validate_point_count_degree(Int(degree(K)))
     _require_table_backend(backend, t)
-    fallback_table === nothing || backend isa Metal.MetalBackend ||
+    fallback_table === nothing || _is_metal_backend(backend) ||
         throw(ArgumentError("fallback_table is only supported by Metal's cached fallback"))
     _is_cuda_backend(backend) && return _cached_naive_point_count_cuda(f, K, t)
-    if backend isa Metal.MetalBackend
+    if _is_metal_backend(backend)
         # Metal's exact fallback uses Zech tables; ZeroTable is not compatible
         # with those kernels. Let callers retain and reuse that fallback table.
         return gpu_naive_point_count(f, K; backend=backend, table=fallback_table)
@@ -156,7 +156,7 @@ end
 function cached_naive_point_count(f::MPolyRingElem, K::FqField;
                                   backend=_default_backend(), fallback_table=nothing)
     _validate_point_count_degree(Int(degree(K)))
-    if backend isa Metal.MetalBackend
+    if _is_metal_backend(backend)
         return gpu_naive_point_count(f, K; backend=backend, table=fallback_table)
     end
     t = generate_table(Int(degree(K)); backend=backend)
@@ -233,8 +233,11 @@ function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable
                                 ft.half_order, ft.order, qn, t.n_leaders)
     chunks = cld(qn, Int64(ZECH_CHUNK))
     total_items = Base.checked_mul(t.n_leaders, chunks)
+    cubic_y_coefficients = _prepare_zech_cubic_y_coefficients(
+        backend, f_coeffs, f_exps, n_terms, zech, leaders, ft.half_order,
+        ft.order, t.n_leaders)
     count_3d = _launch_ka_count(ka_zech_npc_kernel_3d, backend, total_items,
-                                f_coeffs, f_exps, n_terms, zech, case1, case3b,
+                                cubic_y_coefficients, zech, case1, case3b,
                                 leaders, sizes, steps, reps, case3b_exp,
                                 ft.half_order, ft.order, qn, chunks, total_items)
     Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
@@ -278,8 +281,11 @@ function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTab
                                 leaders, sizes, ft.half_order, ft.order, qn, t.n_leaders)
     chunks = cld(qn, Int64(ZECH_CHUNK))
     total_items = Base.checked_mul(t.n_leaders, chunks)
+    cubic_y_coefficients = _prepare_zech_cubic_y_coefficients(
+        backend, f_coeffs, f_exps, n_terms, zech, leaders, ft.half_order,
+        ft.order, t.n_leaders)
     count_3d = _launch_ka_count(ka_ztrace_npc_kernel_3d, backend, total_items,
-                                f_coeffs, f_exps, n_terms, zech, trace_bits,
+                                cubic_y_coefficients, zech, trace_bits,
                                 leaders, sizes, steps, reps, ft.half_order, ft.order,
                                 qn, chunks, total_items)
     Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
@@ -318,8 +324,11 @@ function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCached
                                 ft.half_order, ft.order, q, qn, t.n_leaders)
     chunks = cld(qn, Int64(ZECH_CHUNK))
     total_items = Base.checked_mul(t.n_leaders, chunks)
+    quartic_y_coefficients = _prepare_zech_quartic_y_coefficients(
+        backend, f_coeffs, f_exps, n_terms, zech, leaders, ft.half_order,
+        ft.order, t.n_leaders)
     count_3d = _launch_ka_count(ka_zech_npc_kernel_3d_deg4, backend, total_items,
-                                f_coeffs, f_exps, n_terms, zech, leaders, sizes,
+                                quartic_y_coefficients, zech, leaders, sizes,
                                 steps, reps, ft.half_order, ft.order, q, qn, chunks, total_items)
     Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
 end
@@ -363,8 +372,11 @@ function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4Cache
                                 q, qn, leader.n_leaders)
     chunks = cld(qn, Int64(ZECH_CHUNK))
     total_items = Base.checked_mul(leader.n_leaders, chunks)
+    quartic_y_coefficients = _prepare_zech_quartic_y_coefficients(
+        backend, f_coeffs, f_exps, n_terms, zech, leaders, ft.half_order,
+        ft.order, leader.n_leaders)
     count_3d = _launch_ka_count(ka_deg4table_npc_kernel_3d, backend, total_items,
-                                f_coeffs, f_exps, n_terms, zech, table2d, cbrt_log,
+                                quartic_y_coefficients, zech, table2d, cbrt_log,
                                 dt.dim, leaders, sizes, steps, reps, ft.half_order,
                                 ft.order, q, qn, chunks, total_items)
     Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))

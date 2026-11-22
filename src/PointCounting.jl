@@ -3,7 +3,6 @@ module PointCounting
 using Oscar
 using CUDA
 using KernelAbstractions
-using Metal
 using GaloisFields
 using Serialization
 

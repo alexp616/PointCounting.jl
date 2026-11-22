@@ -227,7 +227,7 @@ end
 # ============================================================
 
 function zech_npc_kernel_3d(counter,
-                             f_coeffs, f_exps, n_terms::Int32,
+                             y_coefficients,
                              zech_table,
                              case1_log, case3b_log,
                              leaders, leader_sizes, leader_steps, leader_reps,
@@ -243,7 +243,7 @@ function zech_npc_kernel_3d(counter,
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_cubic_chunk_count(Val(:zech), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_cubic_chunk_count(Val(:zech), item, y_coefficients,
                                         zech_table, leaders, leader_sizes,
                                         leader_steps, leader_reps,
                                         case1_log, case3b_log, nothing,
@@ -438,8 +438,11 @@ function _zech_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZechCache
     chunks_per_leader = cld(qn, Int64(ZECH_CHUNK))
     total_items = t.n_leaders * chunks_per_leader
     blocks_3d = Int32(min(cld(total_items, threads), max_blocks))
+    cubic_y_coefficients = _prepare_zech_cubic_y_coefficients(
+        KernelAbstractions.get_backend(f_coeffs), f_coeffs, f_exps, n_terms,
+        ft.zech_table, t.leaders, ft.half_order, ft.order, t.n_leaders)
     @cuda threads=threads blocks=blocks_3d zech_npc_kernel_3d(
-        counter, f_coeffs, f_exps, n_terms,
+        counter, cubic_y_coefficients,
         ft.zech_table,
         t.case1_log, t.case3b_log,
         t.leaders, t.leader_sizes, t.leader_steps, t.leader_reps,

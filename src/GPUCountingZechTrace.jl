@@ -174,7 +174,7 @@ end
 # and the root call is the trace-based counter (n threaded in).
 # ============================================================
 function ztrace_npc_kernel_3d(counter,
-                              f_coeffs, f_exps, n_terms::Int32,
+                              y_coefficients,
                               zech_table, trace_bits,
                               leaders, leader_sizes, leader_steps, leader_reps,
                               half_order::Int32, order::Int32,
@@ -188,7 +188,7 @@ function ztrace_npc_kernel_3d(counter,
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_cubic_chunk_count(Val(:ztrace), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_cubic_chunk_count(Val(:ztrace), item, y_coefficients,
                                         zech_table, leaders, leader_sizes,
                                         leader_steps, leader_reps, nothing, nothing,
                                         trace_bits, Int64(0), half_order, order, q_pow,
@@ -302,8 +302,11 @@ function _ztrace_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZechLea
     chunks_per_leader = cld(qn, Int64(ZECH_CHUNK))
     total_items = t.n_leaders * chunks_per_leader
     blocks_3d = Int32(min(cld(total_items, threads), max_blocks))
+    cubic_y_coefficients = _prepare_zech_cubic_y_coefficients(
+        KernelAbstractions.get_backend(f_coeffs), f_coeffs, f_exps, n_terms,
+        ft.zech_table, t.leaders, ft.half_order, ft.order, t.n_leaders)
     @cuda threads=threads blocks=blocks_3d ztrace_npc_kernel_3d(
-        counter, f_coeffs, f_exps, n_terms,
+        counter, cubic_y_coefficients,
         ft.zech_table, t.trace_bits,
         t.leaders, t.leader_sizes, t.leader_steps, t.leader_reps,
         ft.half_order, ft.order,

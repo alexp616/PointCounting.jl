@@ -178,6 +178,80 @@ end
 end
 
 
+# Prepare the y-dependent polynomial coefficients once per coset leader. The
+# 3D counting kernels then reuse this compact row for every x chunk.
+@kernel function ka_zech_cubic_y_coefficients_kernel!(y_coefficients,
+                                                       f_coeffs, f_exps,
+                                                       n_terms::Int32,
+                                                       zech_table,
+                                                       leaders,
+                                                       half_order::Int32,
+                                                       order::Int32,
+                                                       n_leaders::Int64)
+    i = Int64(@index(Global, Linear))
+    stride = Int64(@ndrange()[1])
+    while i <= n_leaders
+        ky = @inbounds leaders[i]
+        h = _zech_cubic_y_coefficients(f_coeffs, f_exps, n_terms, ky,
+                                       zech_table, half_order, order)
+        @inbounds begin
+            y_coefficients[i, 1] = h[1]
+            y_coefficients[i, 2] = h[2]
+            y_coefficients[i, 3] = h[3]
+            y_coefficients[i, 4] = h[4]
+            y_coefficients[i, 5] = h[5]
+            y_coefficients[i, 6] = h[6]
+            y_coefficients[i, 7] = h[7]
+            y_coefficients[i, 8] = h[8]
+            y_coefficients[i, 9] = h[9]
+            y_coefficients[i, 10] = h[10]
+            y_coefficients[i, 11] = h[11]
+            y_coefficients[i, 12] = h[12]
+            y_coefficients[i, 13] = h[13]
+            y_coefficients[i, 14] = h[14]
+        end
+        i += stride
+    end
+    return nothing
+end
+
+@kernel function ka_zech_quartic_y_coefficients_kernel!(y_coefficients,
+                                                         f_coeffs, f_exps,
+                                                         n_terms::Int32,
+                                                         zech_table,
+                                                         leaders,
+                                                         half_order::Int32,
+                                                         order::Int32,
+                                                         n_leaders::Int64)
+    i = Int64(@index(Global, Linear))
+    stride = Int64(@ndrange()[1])
+    while i <= n_leaders
+        ky = @inbounds leaders[i]
+        h = _zech_quartic_y_coefficients(f_coeffs, f_exps, n_terms, ky,
+                                         zech_table, half_order, order)
+        @inbounds begin
+            y_coefficients[i, 1] = h[1]
+            y_coefficients[i, 2] = h[2]
+            y_coefficients[i, 3] = h[3]
+            y_coefficients[i, 4] = h[4]
+            y_coefficients[i, 5] = h[5]
+            y_coefficients[i, 6] = h[6]
+            y_coefficients[i, 7] = h[7]
+            y_coefficients[i, 8] = h[8]
+            y_coefficients[i, 9] = h[9]
+            y_coefficients[i, 10] = h[10]
+            y_coefficients[i, 11] = h[11]
+            y_coefficients[i, 12] = h[12]
+            y_coefficients[i, 13] = h[13]
+            y_coefficients[i, 14] = h[14]
+            y_coefficients[i, 15] = h[15]
+        end
+        i += stride
+    end
+    return nothing
+end
+
+
 # KernelAbstractions enumeration/reduction wrapper for zech_npc_kernel_3d.
 
 
@@ -193,7 +267,7 @@ end
 # ============================================================
 
 @kernel function ka_zech_npc_kernel_3d(partials,
-                             f_coeffs, f_exps, n_terms::Int32,
+                             y_coefficients,
                              zech_table,
                              case1_log, case3b_log,
                              leaders, leader_sizes, leader_steps, leader_reps,
@@ -209,7 +283,7 @@ end
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_cubic_chunk_count(Val(:zech), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_cubic_chunk_count(Val(:zech), item, y_coefficients,
                                         zech_table, leaders, leader_sizes,
                                         leader_steps, leader_reps,
                                         case1_log, case3b_log, nothing,
@@ -272,7 +346,7 @@ end
 # and the root call is the trace-based partials (n threaded in).
 # ============================================================
 @kernel function ka_ztrace_npc_kernel_3d(partials,
-                              f_coeffs, f_exps, n_terms::Int32,
+                              y_coefficients,
                               zech_table, trace_bits,
                               leaders, leader_sizes, leader_steps, leader_reps,
                               half_order::Int32, order::Int32,
@@ -286,7 +360,7 @@ end
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_cubic_chunk_count(Val(:ztrace), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_cubic_chunk_count(Val(:ztrace), item, y_coefficients,
                                         zech_table, leaders, leader_sizes,
                                         leader_steps, leader_reps, nothing, nothing,
                                         trace_bits, Int64(0), half_order, order, q_pow,
@@ -361,7 +435,7 @@ end
 # ============================================================
 
 @kernel function ka_zech_npc_kernel_3d_deg4(partials,
-                                  f_coeffs, f_exps, n_terms::Int32,
+                                  y_coefficients,
                                   zech_table,
                                   leaders, leader_sizes, leader_steps, leader_reps,
                                   half_order::Int32, order::Int32,
@@ -375,7 +449,7 @@ end
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_quartic_chunk_count(Val(:gcd), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_quartic_chunk_count(Val(:gcd), item, y_coefficients,
                                           zech_table, nothing, nothing, Int64(0),
                                           leaders, leader_sizes, leader_steps, leader_reps,
                                           half_order, order, q, q_pow, chunks_per_leader)
@@ -433,7 +507,7 @@ end
 # as zech_npc_kernel_3d_deg4, but the root call is the table path.
 # ============================================================
 @kernel function ka_deg4table_npc_kernel_3d(partials,
-                                 f_coeffs, f_exps, n_terms::Int32,
+                                 y_coefficients,
                                  zech_table,
                                  table2d, cbrt_log, dim::Int64,
                                  leaders, leader_sizes, leader_steps, leader_reps,
@@ -448,7 +522,7 @@ end
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_quartic_chunk_count(Val(:table), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_quartic_chunk_count(Val(:table), item, y_coefficients,
                                           zech_table, table2d, cbrt_log, dim,
                                           leaders, leader_sizes, leader_steps, leader_reps,
                                           half_order, order, q, q_pow, chunks_per_leader)

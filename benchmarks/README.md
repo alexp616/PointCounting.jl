@@ -14,6 +14,7 @@ slot is empty.
 Run it from the package root with:
 
 ```sh
+julia --project=. -e 'using Pkg; Pkg.add("Metal")'
 julia --project=. benchmarks/metal_matched.jl
 ```
 

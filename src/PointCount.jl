@@ -89,7 +89,7 @@ end
 function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
                          backend=_default_backend())
     _validate_point_count_degree(q)
-    if backend isa Metal.MetalBackend && (cubic == :generic || quartic == :generic)
+    if _is_metal_backend(backend) && (cubic == :generic || quartic == :generic)
         return _generate_metal_generic_tables(q, cubic, quartic, backend)
     end
 
@@ -247,6 +247,8 @@ end
 
 # Convenience overloads: build the tables on the fly (mirrors the
 # existing per-method (f, K) / (f) overloads).
+const DEFAULT_CONVENIENCE_QUARTIC = :gcd
+
 function _validate_point_count_methods(cubic::Symbol, quartic::Symbol)
     cubic in (:ztrace, :zech, :generic) ||
         throw(ArgumentError("generate_tables: unknown cubic method :$cubic " *
@@ -267,7 +269,7 @@ function _generate_dispatch_tables(f::MPolyRingElem, q::Int;
             generate_zech_leader_table(q; backend=backend)
         elseif cubic == :zech
             generate_zech_table(q; backend=backend)
-        elseif backend isa Metal.MetalBackend
+        elseif _is_metal_backend(backend)
             # Metal's generic polynomial evaluator uses an exact Zech fallback.
             # Match the configured selector where possible while never building
             # an unrelated quartic table for a cubic input.
@@ -284,7 +286,7 @@ function _generate_dispatch_tables(f::MPolyRingElem, q::Int;
         q <= DEG4_TABLE_MAX_Q ? generate_deg4_table(q; backend=backend) : nothing
     elseif quartic == :gcd
         generate_zech_table(q; backend=backend)
-    elseif backend isa Metal.MetalBackend
+    elseif _is_metal_backend(backend)
         # Preserve the Metal generic fallback selected by generate_tables:
         # ztrace uses the table method where supported, while the other
         # selectors use the Zech Frobenius/GCD table.
@@ -302,7 +304,8 @@ function _generate_dispatch_tables(f::MPolyRingElem, q::Int;
 end
 
 function naive_point_count(f::MPolyRingElem, K::FqField;
-                           cubic::Symbol = :ztrace, quartic::Symbol = :gcd,
+                           cubic::Symbol = :ztrace,
+                           quartic::Symbol = DEFAULT_CONVENIENCE_QUARTIC,
                            backend=_default_backend())
     t = _generate_dispatch_tables(f, Int(degree(K));
                                   cubic=cubic, quartic=quartic, backend=backend)

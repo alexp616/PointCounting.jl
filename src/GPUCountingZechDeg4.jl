@@ -18,7 +18,7 @@
 # ============================================================
 
 function zech_npc_kernel_3d_deg4(counter,
-                                  f_coeffs, f_exps, n_terms::Int32,
+                                  y_coefficients,
                                   zech_table,
                                   leaders, leader_sizes, leader_steps, leader_reps,
                                   half_order::Int32, order::Int32,
@@ -32,7 +32,7 @@ function zech_npc_kernel_3d_deg4(counter,
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_quartic_chunk_count(Val(:gcd), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_quartic_chunk_count(Val(:gcd), item, y_coefficients,
                                           zech_table, nothing, nothing, Int64(0),
                                           leaders, leader_sizes, leader_steps, leader_reps,
                                           half_order, order, q, q_pow, chunks_per_leader)
@@ -220,8 +220,11 @@ function _zech_naive_point_count_deg4_cuda(f::MPolyRingElem, K::FqField, t::Zech
     chunks_per_leader = cld(qn, Int64(ZECH_CHUNK))
     total_items = t.n_leaders * chunks_per_leader
     blocks_3d = Int32(min(cld(total_items, threads), max_blocks))
+    quartic_y_coefficients = _prepare_zech_quartic_y_coefficients(
+        KernelAbstractions.get_backend(f_coeffs), f_coeffs, f_exps, n_terms,
+        ft.zech_table, t.leaders, ft.half_order, ft.order, t.n_leaders)
     @cuda threads=threads blocks=blocks_3d zech_npc_kernel_3d_deg4(
-        counter, f_coeffs, f_exps, n_terms,
+        counter, quartic_y_coefficients,
         ft.zech_table,
         t.leaders, t.leader_sizes, t.leader_steps, t.leader_reps,
         ft.half_order, ft.order,

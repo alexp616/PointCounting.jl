@@ -129,7 +129,7 @@ end
 # as zech_npc_kernel_3d_deg4, but the root call is the table path.
 # ============================================================
 function deg4table_npc_kernel_3d(counter,
-                                 f_coeffs, f_exps, n_terms::Int32,
+                                 y_coefficients,
                                  zech_table,
                                  table2d, cbrt_log, dim::Int64,
                                  leaders, leader_sizes, leader_steps, leader_reps,
@@ -144,7 +144,7 @@ function deg4table_npc_kernel_3d(counter,
 
     item = Int64(tid)
     while item <= total_items
-        acc += _zech_quartic_chunk_count(Val(:table), item, f_coeffs, f_exps, n_terms,
+        acc += _zech_quartic_chunk_count(Val(:table), item, y_coefficients,
                                           zech_table, table2d, cbrt_log, dim,
                                           leaders, leader_sizes, leader_steps, leader_reps,
                                           half_order, order, q, q_pow, chunks_per_leader)
@@ -264,8 +264,12 @@ function _deg4table_naive_point_count_cuda(f::MPolyRingElem, K::FqField, dt::Deg
     chunks_per_leader = cld(qn, Int64(ZECH_CHUNK))
     total_items = dt.leader.n_leaders * chunks_per_leader
     blocks_3d = Int32(min(cld(total_items, threads), max_blocks))
+    quartic_y_coefficients = _prepare_zech_quartic_y_coefficients(
+        KernelAbstractions.get_backend(f_coeffs), f_coeffs, f_exps, n_terms,
+        ft.zech_table, dt.leader.leaders, ft.half_order, ft.order,
+        dt.leader.n_leaders)
     @cuda threads=threads blocks=blocks_3d deg4table_npc_kernel_3d(
-        counter, f_coeffs, f_exps, n_terms,
+        counter, quartic_y_coefficients,
         ft.zech_table,
         dt.table2d, dt.cbrt_log, dt.dim,
         dt.leader.leaders, dt.leader.leader_sizes, dt.leader.leader_steps, dt.leader.leader_reps,

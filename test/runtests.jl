@@ -191,8 +191,9 @@ end
     @testset "KernelAbstractions matched methods and selector" begin
         KA = PointCounting.KernelAbstractions
         # Keep the fallback explicit so CUDA-only hosts still exercise the portable KA kernels.
-        backend = if KA.functional(PointCounting.Metal.MetalBackend())
-            PointCounting.Metal.MetalBackend()
+        metal_backend = PointCounting._metal_backend()
+        backend = if metal_backend !== nothing && KA.functional(metal_backend)
+            metal_backend
         else
             KA.CPU()
         end
@@ -228,7 +229,12 @@ end
                                                      backend=backend) == cubic_expected
 
         quartic_expected = PointCounting.oscar_naive_point_count(quartic, K)
+        @test PointCounting.DEFAULT_CONVENIENCE_QUARTIC == :gcd
         @test PointCounting.naive_point_count(quartic, K) == quartic_expected
+        default_quartic_tables = PointCounting._generate_dispatch_tables(
+            quartic, 2; cubic=:ztrace,
+            quartic=PointCounting.DEFAULT_CONVENIENCE_QUARTIC, backend=backend)
+        @test default_quartic_tables.quartic isa PointCounting.ZechCachedTable
         quartic_dispatch_tables = PointCounting._generate_dispatch_tables(
             quartic, 2; cubic=:ztrace, quartic=:deg4table, backend=backend)
         @test quartic_dispatch_tables.cubic === nothing
@@ -259,7 +265,7 @@ end
             quartic, K_other, reusable; cubic=:generic, quartic=:generic,
             backend=backend)
 
-        if backend isa PointCounting.Metal.MetalBackend
+        if PointCounting._is_metal_backend(backend)
             generic_tables = PointCounting.generate_tables(2; cubic=:generic,
                                                               quartic=:generic,
                                                               backend=backend)
@@ -275,13 +281,34 @@ end
 
         cpu_backend = KA.CPU()
         cpu_zech_table = PointCounting.generate_zech_table(2; backend=cpu_backend)
-        @test_throws ArgumentError PointCounting.zech_naive_point_count(
-            cubic, K, cpu_zech_table; backend=PointCounting.Metal.MetalBackend())
+        if metal_backend !== nothing
+            @test_throws ArgumentError PointCounting.zech_naive_point_count(
+                cubic, K, cpu_zech_table; backend=metal_backend)
+        end
+        cpu_ztrace_table = PointCounting.generate_zech_leader_table(
+            2; backend=cpu_backend)
+        cpu_deg4_table = PointCounting.generate_deg4_table(
+            2; backend=cpu_backend)
+        @test PointCounting.zech_naive_point_count(
+            cubic, K, cpu_zech_table; backend=cpu_backend) == cubic_expected
+        @test PointCounting.ztrace_naive_point_count(
+            cubic, K, cpu_ztrace_table; backend=cpu_backend) == cubic_expected
+        @test PointCounting.deg4table_naive_point_count(
+            quartic, K, cpu_deg4_table; backend=cpu_backend) == quartic_expected
+        @test PointCounting.naive_point_count(
+            cubic, K; cubic=:generic, quartic=:generic,
+            backend=cpu_backend) == cubic_expected
+        @test PointCounting.naive_point_count(
+            quartic, K; cubic=:generic, quartic=:generic,
+            backend=cpu_backend) == quartic_expected
+        @test PointCounting.naive_point_count(
+            quartic, K; backend=cpu_backend) == quartic_expected
+
         cpu_zero_table = PointCounting.generate_table(2; backend=cpu_backend)
         cpu_zero_tables = PointCounting.ZeroTables([nothing, cpu_zero_table])
         @test PointCounting.cached_naive_point_count(cubic, K, cpu_zero_tables) == cubic_expected
 
-        if backend isa PointCounting.Metal.MetalBackend
+        if PointCounting._is_metal_backend(backend)
             metal_zero_table = PointCounting.generate_table(2; backend=backend)
             metal_fallback_table = PointCounting.generate_zech_leader_table(2; backend=backend)
             @test PointCounting.cached_naive_point_count(cubic, K; backend=backend,
@@ -324,7 +351,7 @@ end
                                                cubic=:zech, quartic=:gcd,
                                                backend=backend) == quartic_expected
 
-        if backend isa PointCounting.Metal.MetalBackend
+        if PointCounting._is_metal_backend(backend)
             # A plane has Q²+Q+1 projective points. The q=10 and q=11 cases
             # cross signed Int32 and UInt32 respectively without CPU enumeration.
             for q_large in (10, 11)

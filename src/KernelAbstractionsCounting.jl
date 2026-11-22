@@ -9,10 +9,38 @@ function _validate_point_count_degree(q::Int)
     nothing
 end
 
+function _load_metal_module()
+    isdefined(@__MODULE__, :Metal) && return getfield(@__MODULE__, :Metal)
+    Base.find_package("Metal") === nothing && return nothing
+    try
+        Base.eval(@__MODULE__, :(import Metal))
+        getfield(@__MODULE__, :Metal)
+    catch
+        nothing
+    end
+end
+
+function _metal_backend()
+    metal = _load_metal_module()
+    metal === nothing && return nothing
+    try
+        getfield(metal, :MetalBackend)()
+    catch
+        nothing
+    end
+end
+
+function _is_metal_backend(backend)
+    metal = _load_metal_module()
+    metal === nothing && return false
+    backend_type = getfield(metal, :MetalBackend)
+    backend isa backend_type
+end
+
 function _default_backend()
     CUDA.functional() && return CUDA.CUDABackend()
-    metal_backend = Metal.MetalBackend()
-    KernelAbstractions.functional(metal_backend) && return metal_backend
+    metal_backend = _metal_backend()
+    metal_backend !== nothing && KernelAbstractions.functional(metal_backend) && return metal_backend
     KernelAbstractions.CPU()
 end
 
@@ -34,5 +62,38 @@ function _launch_ka_count(kernel, backend, total_items::Integer, args...)
     end
     total
 end
+
+function _launch_ka_y_coefficients(kernel, n_coefficients::Int,
+                                   backend, f_coeffs, f_exps,
+                                   n_terms::Int32, zech_table, leaders,
+                                   half_order::Int32, order::Int32,
+                                   n_leaders::Int64)
+    coefficients = KernelAbstractions.zeros(
+        backend, Int32, (Int(n_leaders), n_coefficients))
+    n_leaders <= 0 && return coefficients
+
+    groups = Int(min(cld(n_leaders, KA_COUNT_WORKGROUP_SIZE),
+                     KA_COUNT_MAX_WORKGROUPS))
+    ndrange = groups * KA_COUNT_WORKGROUP_SIZE
+    kernel(backend, KA_COUNT_WORKGROUP_SIZE)(
+        coefficients, f_coeffs, f_exps, n_terms, zech_table, leaders,
+        half_order, order, n_leaders; ndrange=ndrange)
+    KernelAbstractions.synchronize(backend)
+    coefficients
+end
+
+_prepare_zech_cubic_y_coefficients(backend, f_coeffs, f_exps, n_terms,
+                                   zech_table, leaders, half_order, order,
+                                   n_leaders) =
+    _launch_ka_y_coefficients(ka_zech_cubic_y_coefficients_kernel!, 14,
+                              backend, f_coeffs, f_exps, n_terms, zech_table,
+                              leaders, half_order, order, n_leaders)
+
+_prepare_zech_quartic_y_coefficients(backend, f_coeffs, f_exps, n_terms,
+                                     zech_table, leaders, half_order, order,
+                                     n_leaders) =
+    _launch_ka_y_coefficients(ka_zech_quartic_y_coefficients_kernel!, 15,
+                              backend, f_coeffs, f_exps, n_terms, zech_table,
+                              leaders, half_order, order, n_leaders)
 
 _checked_count_add(a::Integer, b::Integer) = Base.checked_add(Int64(a), Int64(b))
