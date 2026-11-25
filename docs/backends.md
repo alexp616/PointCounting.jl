@@ -82,10 +82,14 @@ leaves the quartic slot empty because that table is capped at degree 9. The
 `:gcd` method builds Zech data through degree 11. The convenience
 `naive_point_count(f, K)` overload selects tables after checking whether the
 surface dispatches as cubic (including a coordinate swap) or quartic, so a
-cubic call does not build an unused degree-four table. The Metal generic
-quartic fallback uses the Zech Frobenius/GCD method and therefore inherits its
-degree-11 table limit. Closed-form plane counts are above `typemax(Int32)` at
-degree 10 and above `typemax(UInt32)` at degree 11; both fit Int64.
+cubic call does not build an unused degree-four table. On Metal, a generic
+quartic count without a supplied table uses the Zech Frobenius/GCD fallback
+through degree 11. When `quartic=:generic` and `cubic=:ztrace`,
+`generate_tables` and the convenience overload select the degree-four table
+for quartic inputs through degree 9, then use the Zech GCD table at degrees
+10 and 11. The other cubic selectors use the Zech GCD table for those
+quartic counts. Closed-form plane counts are above `typemax(Int32)` at degree
+10 and above `typemax(UInt32)` at degree 11. Both fit Int64.
 
 The portability lead was checked against [KernelIntrinsics.jl's upstream
 project metadata](https://github.com/epilliat/KernelIntrinsics.jl/blob/main/Project.toml)
@@ -99,10 +103,10 @@ therefore uses `@groupreduce` for the portable kernel path and does not add an
 incompatible KernelIntrinsics dependency.
 
 The Metal compiler currently produces inconsistent results for the generic
-GF(3^n) polynomial-root kernel. Therefore the generic and cached fallback
-entry points use the exact Zech cubic or quartic implementation on Metal;
-their existing CUDA implementations remain unchanged. The four named Zech
-methods run their KernelAbstractions kernels on Metal. The routine suite runs
+GF(3^n) polynomial-root kernel. The generic and cached entry points therefore
+use the exact Zech cubic, Zech Frobenius/GCD, or degree-four table methods on
+Metal, depending on the input and selected table. The four named methods run
+their KernelAbstractions kernels on Metal. The routine suite runs
 actual Metal counts for the mixed selectors and convenience routes, comparing
 them with stored DeRham-derived counts and analytic expectations. It does not
 run a CPU point-count oracle. See

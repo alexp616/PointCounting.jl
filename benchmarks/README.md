@@ -2,8 +2,8 @@
 
 `metal_matched.jl` measures matching cubic and quartic methods on the same
 polynomial inputs at the same field size. It checks that paired counts agree
-before it records timings. Tables are built once per field, and table setup
-and logical storage are reported separately from warmed count calls.
+before it records timings. Tables are built once per field. The CSVs report
+table setup and selected array payload sizes separately from warmed count calls.
 
 ## Run
 
@@ -27,13 +27,30 @@ The two CSVs are:
 - `metal-matched-results.csv`: cubic ztrace and Zech counts at q8, q10 and q11;
   quartic degree-four table and Zech Frobenius/GCD counts at q8.
 - `convenience-setup-results.csv`: q8 cubic convenience setup and end-to-end
-  count timings, including the selected table and table storage.
+  count timings, including the selected table and its array payload.
 
 For a targeted rerun, `POINTCOUNTING_BENCH_CASES` accepts selectors such as
 `q11:depressed-cubic:ztrace`. Set `POINTCOUNTING_BENCH_RESULT_PATH` and
 `POINTCOUNTING_BENCH_CONVENIENCE_RESULT_PATH` to keep targeted output separate.
 `POINTCOUNTING_BENCH_SETUP_ONLY=true` records the q8 cubic and quartic table
 setup intervals without running count timings.
+
+## Table payload in the CSVs
+
+The `table_storage_bytes` column sums each included array's length times its
+element size. The arrays included depend on the method.
+
+- Cubic ztrace includes the Zech vector, the four orbit-leader arrays, and the
+  trace bitset.
+- Cubic Zech and quartic GCD include the Zech vector, the four orbit-leader
+  arrays, and the two log-indexed case arrays.
+- The quartic table includes the cubic ztrace arrays plus the two-dimensional
+  root-count table and the cube-root log vector.
+
+Total retained table memory also includes the Zech field's host log and
+exponent vectors. The Zech and GCD tables also retain the element-indexed
+case arrays in their `ZeroTable` and the host case arrays. Object headers and
+allocator overhead are outside the array payload measurement.
 
 ## Recorded results
 
@@ -58,12 +75,15 @@ transfer. Times below are medians of the three raw samples.
 
 The q8 cubic convenience call returned 43,095,241, built no quartic table,
 and had a 62.255 ms median end-to-end time. Its cubic table setup was 0.177 s
-and stored 27,284 logical bytes.
+and the measured arrays account for 27,284 bytes.
 
 A clean setup-only pass recorded q8 table setup at 5.759 s for the trace cubic
 table, 4.689 s for the Zech table, 316.597 s for the degree-four table, and
-0.279 s for the quartic GCD Zech table. The degree-four table stores 43,100,245
-logical bytes; the Zech table stores 39,585 bytes.
+0.279 s for the quartic GCD Zech table. The measured arrays account for
+43,100,245 bytes in the degree-four table and 39,585 bytes in the Zech table.
+The cubic Zech and quartic GCD setup entries use the same constructor at
+different points in the setup run, so first-use compilation can contribute
+differently to their times.
 
 Two profiling windows fell within the q8 table setup work. The q8 matched
 rows use setup times and storage from a separate setup run without profiling.

@@ -1,7 +1,14 @@
 # PointCounting tests
 
+If an existing `test/Manifest.toml` predates `PointCountingFastGatePrecompile`,
+resolve it first to add the local helper.
+
+```sh
+JULIA_PKG_PRECOMPILE_AUTO=0 julia --startup-file=no --project=test -e 'using Pkg; Pkg.resolve()'
+```
+
 Prepare the test environment after a fresh checkout or a change to the test
-dependencies:
+dependencies.
 
 ```sh
 julia --startup-file=no --project=test -e 'using Pkg; Pkg.instantiate(; allow_autoprecomp=false); Pkg.precompile(; strict=true)'
