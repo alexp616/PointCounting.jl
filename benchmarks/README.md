@@ -1,75 +1,93 @@
-# Benchmark notes
+# Matched Metal benchmarks
 
-`metal_matched.jl` runs reproducible, same-input comparisons on the functional
-Metal device. It compares `ztrace` with Zech cubic counting at extension degrees
-8, 10 and 11 on both a seeded generic surface and a depressed-cubic surface.
-At degree 8, it also compares the quartic table method with the Zech
-Frobenius/GCD method on the same seeded and structured genuinely quartic inputs.
-For the degree-8 seeded cubic, it measures the default convenience call from
-table construction through counting. These end-to-end samples are written to
-`convenience-setup-results.csv`, separate from warmed method timings; the row
-also records standalone table setup time/storage and verifies that the quartic
-slot is empty.
+`metal_matched.jl` measures matching cubic and quartic methods on the same
+polynomial inputs at the same field size. It checks that paired counts agree
+before it records timings. Tables are built once per field, and table setup
+and logical storage are reported separately from warmed count calls.
 
-Run it from the package root with:
+## Run
+
+Use the resolved test environment, which declares Metal without making it a
+required dependency of PointCounting:
 
 ```sh
-julia --project=. -e 'using Pkg; Pkg.add("Metal")'
-julia --project=. benchmarks/metal_matched.jl
+julia --project=test -e 'using Pkg; Pkg.instantiate()'
+julia --project=test benchmarks/metal_matched.jl
 ```
 
-The script builds each method's tables once per field, warms each method, checks
-the exact returned counts before timing, and writes three raw `evals=1` timing
-samples per method/input to `metal-matched-results.csv` (change the count with
-`POINTCOUNTING_BENCH_SAMPLES`). Table construction
-time and logical table storage are recorded separately. Timed calls include the
-polynomial coefficient/exponent upload, partial-counter allocation, kernel
-launch, synchronization, and result transfer. BenchmarkTools host allocation
-figures do not include Metal device allocations.
+The script verifies the active project, manifest, loaded PointCounting source,
+Metal extension source, and functional Metal backend. It records Julia,
+KernelAbstractions, Metal.jl, device, Julia image, source commit, package plus
+extension digest, benchmark script digest, and test environment digests in the
+CSV rows. Each count uses three raw `evals=1` samples by default; set
+`POINTCOUNTING_BENCH_SAMPLES` to change the sample count.
 
-The generic evaluator remains useful as a portable host reference. On Metal,
-the current device compiler returns inconsistent results for its generic
-GF(3^n) polynomial-root kernel, so the public generic/cache fallback routes
-through the exact Zech cubic or quartic implementation. CUDA continues to use
-the existing generic and cached CUDA kernels. The small-field tests compare
-each named Zech method with Oscar's CPU point count to provide an independent
-correctness check.
+The two CSVs are:
 
-Each row is written only after both methods agree on that same input. If a later
-size is impractical or fails, the CSV retains the earlier completed rows and
-their exact counts. Rows identify Julia, KernelAbstractions, Metal.jl, device,
-field, surface, method, table setup/storage, allocations, and each timing
-sample.
+- `metal-matched-results.csv`: cubic ztrace and Zech counts at q8, q10 and q11;
+  quartic degree-four table and Zech Frobenius/GCD counts at q8.
+- `convenience-setup-results.csv`: q8 cubic convenience setup and end-to-end
+  count timings, including the selected table and table storage.
 
-## Captured Metal run
+For a targeted rerun, `POINTCOUNTING_BENCH_CASES` accepts selectors such as
+`q11:depressed-cubic:ztrace`. Set `POINTCOUNTING_BENCH_RESULT_PATH` and
+`POINTCOUNTING_BENCH_CONVENIENCE_RESULT_PATH` to keep targeted output separate.
+`POINTCOUNTING_BENCH_SETUP_ONLY=true` records the q8 cubic and quartic table
+setup intervals without running count timings.
 
-Verified with Julia 1.13.2, KernelAbstractions 0.10.8, Metal.jl 1.12.1, on
-`Metal.MTL.MTLDevice (object of type AGXG15CDevice)`. Every paired count
-matched before timing. The CSV contains all three raw samples and exact counts.
-Median count times are milliseconds; each timed count includes coefficient
-upload, partial allocation, launch, synchronization, and result transfer.
+## Recorded results
 
-| Degree | Cubic input | Exact count | ztrace median | Zech median |
+The full matched run used Julia 1.13.2, KernelAbstractions 0.10.9, Metal.jl
+1.12.1, and the Apple M3 Max Metal device. Method samples include coefficient
+upload, partial-counter allocation, kernel launch, synchronization and result
+transfer. Times below are medians of the three raw samples.
+
+| Degree | Cubic input | Count | ztrace | Zech |
 | ---: | --- | ---: | ---: | ---: |
-| 8 | seeded generic | 43,095,241 | 14.077 | 10.851 |
-| 8 | depressed | 43,075,558 | 5.232 | 14.412 |
-| 10 | seeded generic | 3,486,871,313 | 93.397 | 104.971 |
-| 10 | depressed | 3,487,083,535 | 75.835 | 87.979 |
-| 11 | seeded generic | 31,381,886,296 | 1,027.588 | 1,071.761 |
-| 11 | depressed | 31,381,725,187 | 406.314 | 674.684 |
+| 8 | seeded generic | 43,095,241 | 33.871 ms | 9.506 ms |
+| 8 | depressed | 43,075,558 | 23.822 ms | 12.282 ms |
+| 10 | seeded generic | 3,486,871,313 | 71.564 ms | 78.702 ms |
+| 10 | depressed | 3,487,083,535 | 98.189 ms | 231.603 ms |
+| 11 | seeded generic | 31,381,886,296 | 1,782.939 ms | 1,529.190 ms |
+| 11 | depressed | 31,381,725,187 | 395.685 ms | 710.725 ms |
 
-| Degree | Quartic input | Exact count | Table median | GCD median |
+| Degree | Quartic input | Count | Degree-four table | Zech GCD |
 | ---: | --- | ---: | ---: | ---: |
-| 8 | seeded generic | 43,053,149 | 6.625 | 58.636 |
-| 8 | structured | 43,189,784 | 28.087 | 42.998 |
+| 8 | seeded generic | 43,053,149 | 21.076 ms | 71.283 ms |
+| 8 | structured | 43,189,784 | 12.955 ms | 57.835 ms |
 
-The default degree-8 seeded cubic convenience call returned 43,095,241,
-selected no quartic table, and took 0.028388 s at the median end-to-end. Its
-standalone cubic table setup took 0.073499 s and stored 27,284 logical bytes.
-The degree-8 quartic table took 65.705 s to build and stores 43,100,245
-logical bytes; the Zech GCD table took 0.167 s and stores 39,585 bytes. The
-separate convenience CSV records all three end-to-end samples.
+The q8 cubic convenience call returned 43,095,241, built no quartic table,
+and had a 62.255 ms median end-to-end time. Its cubic table setup was 0.177 s
+and stored 27,284 logical bytes.
 
-At degree 10 these surface counts exceed signed Int32; at degree 11 they
-exceed UInt32 while remaining exact in Int64. At degree 8, the quartic table
-setup and storage values are repeated in the raw CSV rows for each input.
+A clean setup-only pass recorded q8 table setup at 5.759 s for the trace cubic
+table, 4.689 s for the Zech table, 316.597 s for the degree-four table, and
+0.279 s for the quartic GCD Zech table. The degree-four table stores 43,100,245
+logical bytes; the Zech table stores 39,585 bytes.
+
+Two profiling windows fell within the q8 table setup work. The q8 matched
+rows use setup times and storage from a separate setup run without profiling.
+A third window fell in the q11 depressed-cubic ztrace case. That row uses the
+setup and three count samples from a separate run without profiling. All other
+count samples and the convenience row come from the full matched run. Compare
+the q11 depressed-cubic methods as measurements from different fresh
+invocations with the same inputs and dependency versions.
+
+| Measurement retained | Git HEAD at launch | Benchmark script | Raw evidence log |
+| --- | --- | --- | --- |
+| Other count samples, other table setups and convenience | `3b2786349d1480eb4013c1eaa90b7e5d4549ff8b` | Original | `metal-bench-commit-A.log` |
+| q8 matched table setups | `3b2786349d1480eb4013c1eaa90b7e5d4549ff8b` | Filtered harness from the working tree | `metal-bench-commit-A-clean-setup.log` |
+| q11 depressed-cubic ztrace count and setup | `dfe38b45be0dc1d8148a43abaf387d3da9a16a1c` | Committed filtered harness | `metal-bench-commit-A-refresh-q11-depressed.log` |
+
+The filtered harness at the two launches had identical bytes. The retained
+evidence includes the original CSVs, both scripts, and the test Project and
+Manifest used for all three runs. The CSV records the Git HEAD for the count
+run in `source_commit`, the count harness in `benchmark_script_sha256` and
+the setup harness in `table_setup_script_sha256`. All three runs used the
+same package and extension digest, test project digest and manifest digest,
+as recorded in each row. They used Julia's default system image.
+
+At q10 the counts exceed `typemax(Int32)`; at q11 they exceed
+`typemax(UInt32)` and remain within `Int64`. The routine correctness suite uses
+independently sourced stored fixtures and analytic expectations. It does not
+run a CPU point-count oracle or regenerate fixtures.

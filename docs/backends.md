@@ -5,9 +5,11 @@ default when `CUDA.functional()` is true; otherwise the package selects a
 functional Metal backend, then KernelAbstractions' CPU backend. A caller can
 select a backend explicitly:
 
-Metal.jl is optional. Add it to the active Julia environment with
-`Pkg.add("Metal")` to enable Metal; PointCounting loads and uses its CPU/CUDA
-paths when Metal is not installed.
+Metal.jl is optional and remains a weak dependency. Add it to the active Julia
+environment, then load both `PointCounting` and `Metal` to activate the
+`PointCountingMetalExt` package extension through Julia's normal extension
+loading. When Metal is absent, PointCounting continues to use its available
+CUDA or CPU backend paths.
 
 ```julia
 using PointCounting, Metal, KernelAbstractions, GaloisFields
@@ -62,9 +64,13 @@ warp-level reduction paths. Other backends use KernelAbstractions workgroups
 and `@groupreduce`; each group writes an `Int64` partial and the host combines
 partials with checked addition. The launch, enumeration, and reduction kernels
 remain backend-specific, while field arithmetic, polynomial evaluation, and
-root-counting helpers are shared. The portable-method tests compare edge cases
-with Oscar's CPU count. Per-coordinate and orbit weights are widened
-before multiplication. Point-count entry points reject extension degrees
+root-counting helpers are shared. The routine correctness suite compares
+actual GPU counts against checked-in independently sourced fixtures and
+analytic projective counts; it does not compute a CPU point-count oracle. On
+Apple Silicon it requires functional Metal, and it also runs CUDA cases when
+CUDA is functional. See [`test/README.md`](../test/README.md) for the gate and
+opt-in large GPU checks. Per-coordinate and orbit weights are widened before
+multiplication. Point-count entry points reject extension degrees
 above 13 because the total projective-space count `Q³+Q²+Q+1` can exceed Int64
 from degree 14 onward. Algorithm table limits are lower: the cached Zech cubic
 and Frobenius/GCD methods require case tables limited to degree 11, while the
@@ -96,8 +102,9 @@ The Metal compiler currently produces inconsistent results for the generic
 GF(3^n) polynomial-root kernel. Therefore the generic and cached fallback
 entry points use the exact Zech cubic or quartic implementation on Metal;
 their existing CUDA implementations remain unchanged. The four named Zech
-methods run their KernelAbstractions kernels on Metal. The test suite checks
-those methods against Oscar's CPU point count at small field sizes and checks
-both algorithms on identical inputs. See
+methods run their KernelAbstractions kernels on Metal. The routine suite runs
+actual Metal counts for the mixed selectors and convenience routes, comparing
+them with stored DeRham-derived counts and analytic expectations. It does not
+run a CPU point-count oracle. See
 [`benchmarks/README.md`](../benchmarks/README.md) for the matched-input Metal
 benchmark workflow and recorded results.
