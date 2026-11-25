@@ -2,7 +2,6 @@ const TEST_FILE_SETUP_STARTED_NS = time_ns()
 const GPU_COUNT_RAN = Ref(false)
 
 using PointCounting
-using Metal
 using Oscar
 using Test
 using GaloisFields
@@ -15,6 +14,7 @@ const FIXTURE_BY_ID = Dict(fixture["id"] => fixture for fixture in FIXTURES)
 const EXPECTED_TEST_ROOT = realpath(joinpath(@__DIR__, ".."))
 const ACTIVE_TEST_PROJECT = realpath(Base.active_project())
 const POINTCOUNTING_SOURCE = realpath(pathof(PointCounting))
+const FAST_GATE_PRECOMPILE_SOURCE = realpath(pathof(PointCountingFastGatePrecompile))
 const JULIA_IMAGE_POINTER = Base.JLOptions().image_file
 const JULIA_IMAGE_FILE = JULIA_IMAGE_POINTER == C_NULL ? "none" :
                          unsafe_string(JULIA_IMAGE_POINTER)
@@ -24,20 +24,21 @@ const POINTCOUNTING_METAL_EXTENSION = Base.get_extension(
 const POINTCOUNTING_METAL_EXTENSION_SOURCE =
     POINTCOUNTING_METAL_EXTENSION === nothing ? "none" :
     realpath(pathof(POINTCOUNTING_METAL_EXTENSION))
-const MIXED_SELECTOR_PAIRS = (
-    (:generic, :deg4table),
-    (:generic, :gcd),
-    (:ztrace, :generic),
-    (:zech, :generic),
-)
 
 @assert dirname(dirname(POINTCOUNTING_SOURCE)) == EXPECTED_TEST_ROOT
+@assert FAST_GATE_PRECOMPILE_SOURCE == realpath(joinpath(
+    @__DIR__, "PointCountingFastGatePrecompile", "src", "PointCountingFastGatePrecompile.jl"))
 println("JULIA_VERSION=$(VERSION)")
 println("ACTIVE_PROJECT=$ACTIVE_TEST_PROJECT")
 println("POINTCOUNTING_SOURCE=$POINTCOUNTING_SOURCE")
+println("FAST_GATE_PRECOMPILE_SOURCE=$FAST_GATE_PRECOMPILE_SOURCE")
 println("JULIA_IMAGE_FILE=$JULIA_IMAGE_FILE")
 println("KAIMON_CITY_SYSIMAGE=$KAIMON_CITY_SYSIMAGE")
-println("METAL_SOURCE=$(realpath(pathof(Metal)))")
+println("JULIA_COMPILE_MODE=$(Base.JLOptions().compile_enabled)")
+println("JULIA_OPT_LEVEL=$(Base.JLOptions().opt_level)")
+println("KERNELABSTRACTIONS_VERSION=$(Base.pkgversion(PointCounting.KernelAbstractions))")
+println("METAL_VERSION=$(TEST_ON_APPLE_SILICON ? Base.pkgversion(Metal) : "unavailable")")
+println("METAL_SOURCE=$(TEST_ON_APPLE_SILICON ? realpath(pathof(Metal)) : "unavailable")")
 println("METAL_EXTENSION_SOURCE=$POINTCOUNTING_METAL_EXTENSION_SOURCE")
 println("TEST_FIXTURE_SETUP_SECONDS=$(round((time_ns() - TEST_FILE_SETUP_STARTED_NS) / 1e9; digits=3))")
 flush(stdout)
@@ -47,9 +48,11 @@ println("TEST_SUITE_START")
 flush(stdout)
 @testset "PointCounting fast correctness" begin
     @testset "stored fixture provenance and analytic widths" begin
-        @test POINTCOUNTING_METAL_EXTENSION !== nothing
-        @test POINTCOUNTING_METAL_EXTENSION_SOURCE ==
-              realpath(joinpath(EXPECTED_TEST_ROOT, "ext", "PointCountingMetalExt.jl"))
+        if TEST_ON_APPLE_SILICON
+            @test POINTCOUNTING_METAL_EXTENSION !== nothing
+            @test POINTCOUNTING_METAL_EXTENSION_SOURCE ==
+                  realpath(joinpath(EXPECTED_TEST_ROOT, "ext", "PointCountingMetalExt.jl"))
+        end
         @test length(FIXTURES) == 7
 
         cubic = FIXTURE_BY_ID["derham-cubic-row17-q2"]

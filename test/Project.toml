@@ -5,8 +5,10 @@ GaloisFields = "8d0d7f98-d412-5cd4-8397-071c807280aa"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
 Oscar = "f1435218-dba5-11e9-1e4d-f1a5fab5fc13"
 PointCounting = "60950d88-002c-4bb6-9784-e10ece1ab775"
+PointCountingFastGatePrecompile = "d5fef368-1afa-4026-8033-f1097683ffea"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
 PointCounting = {path = ".."}
+PointCountingFastGatePrecompile = {path = "PointCountingFastGatePrecompile"}

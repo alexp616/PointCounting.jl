@@ -1,19 +1,41 @@
 # PointCounting tests
 
-Run the routine stored-fixture correctness gate with:
+Prepare the test environment after a fresh checkout or a change to the test
+dependencies:
+
+```sh
+julia --startup-file=no --project=test -e 'using Pkg; Pkg.instantiate(; allow_autoprecomp=false); Pkg.precompile(; strict=true)'
+```
+
+Run the routine stored fixture correctness gate in a fresh process:
 
 ```sh
 ./test.sh
 ```
 
-On first use, `test.sh` instantiates the ignored `test/Manifest.toml`; after
-that setup, its timed correctness process is a fresh Julia process using the
-default compiler settings. `test.sh` reports the fresh process wall time. The
-equivalent package-manager entry point is:
+`test.sh` performs first use setup when the test manifest is absent. If the
+local manifest predates the precompile helper, the script runs `Pkg.resolve()`
+as part of setup to add the local dependency. The script reports setup time
+separately. With the test environment prepared, it reports wall time for the
+fresh correctness process, including imports, any remaining compilation,
+fixture checks and process exit. It uses the default Julia compiler settings.
+
+The test project includes a small PrecompileTools workload for supported
+Metal installations. During ordinary package precompilation it exercises the
+same fixture types and GPU call paths. The package cache holds compiled code.
+The correctness process reads the fixture file again, builds its own tables
+and checks newly computed GPU counts against the stored values. Changes to
+the fixture file also invalidate the helper's cache.
+
+The package manager entry point runs the same tests in Pkg's temporary test
+environment:
 
 ```sh
-julia --project=. -e 'using Pkg; Pkg.test()'
+julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 ```
+
+To use the versions already resolved in the local test project, run
+`julia --startup-file=no --project=test -e 'using Pkg; Pkg.test("PointCounting")'`.
 
 The gate checks deterministic F3 fixtures against independently sourced
 DeRham.jl counts and analytic projective counts. On Apple Silicon it requires a

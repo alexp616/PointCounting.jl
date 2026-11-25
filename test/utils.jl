@@ -1,30 +1,10 @@
-using TOML
-
-const POINT_COUNT_FIXTURE_PATH = joinpath(@__DIR__, "fixtures", "point_counts.toml")
-
-function load_point_count_fixtures(path=POINT_COUNT_FIXTURE_PATH)
-    data = TOML.parsefile(path)
-    data["schema_version"] == 1 || error("unsupported point-count fixture schema")
-    data["fixtures"]
+const TEST_ON_APPLE_SILICON = Sys.isapple() && Sys.ARCH == :aarch64
+if TEST_ON_APPLE_SILICON
+    import Metal
 end
 
-function field_for_fixture(fixture)
-    p = Int(fixture["characteristic"])
-    n = Int(fixture["extension_degree"])
-    GF(p^n)
-end
-
-function fixture_polynomial(fixture)
-    p = Int(fixture["characteristic"])
-    _, vars = polynomial_ring(GF(p), 4)
-    polynomial = zero(vars[1])
-    for term in fixture["terms"]
-        coefficient, ew, ex, ey, ez = Int.(term)
-        monomial = vars[1]^ew * vars[2]^ex * vars[3]^ey * vars[4]^ez
-        polynomial += coefficient * monomial
-    end
-    polynomial
-end
+using PointCountingFastGatePrecompile: PointCountingFastGatePrecompile,
+    MIXED_SELECTOR_PAIRS, load_point_count_fixtures, field_for_fixture, fixture_polynomial
 
 function begin_test_phase(label)
     println("TEST_PHASE_START=$label")
@@ -70,8 +50,7 @@ function point_counting_backend_inventory()
         "unavailable; Metal backend is not functional on this host"
     end
 
-    if Sys.isapple() && Sys.ARCH == :aarch64 &&
-       !any(info -> info.label == "Metal", backends)
+    if TEST_ON_APPLE_SILICON && !any(info -> info.label == "Metal", backends)
         error("Metal is required on this Apple Silicon validation host: $metal_status")
     end
 
