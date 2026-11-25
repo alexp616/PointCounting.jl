@@ -1,8 +1,12 @@
 [deps]
 BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
-Combinatorics = "861a8166-3701-5b0c-9a16-15d98fcdc6aa"
 GaloisFields = "8d0d7f98-d412-5cd4-8397-071c807280aa"
+Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
 Oscar = "f1435218-dba5-11e9-1e4d-f1a5fab5fc13"
 PointCounting = "60950d88-002c-4bb6-9784-e10ece1ab775"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[sources]
+PointCounting = {path = ".."}

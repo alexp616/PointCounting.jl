@@ -10,14 +10,9 @@ function _validate_point_count_degree(q::Int)
 end
 
 function _load_metal_module()
-    isdefined(@__MODULE__, :Metal) && return getfield(@__MODULE__, :Metal)
-    Base.find_package("Metal") === nothing && return nothing
-    try
-        Base.eval(@__MODULE__, :(import Metal))
-        getfield(@__MODULE__, :Metal)
-    catch
-        nothing
-    end
+    extension = Base.get_extension(@__MODULE__, :PointCountingMetalExt)
+    extension === nothing && return nothing
+    getfield(extension, :Metal)
 end
 
 function _metal_backend()
