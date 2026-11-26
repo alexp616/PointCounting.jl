@@ -92,8 +92,12 @@ end
 # ============================================================
 
 function generate_zech_table(q::Int; backend=_default_backend())
+    _generate_zech_table(q, backend, nothing)
+end
+
+function _generate_zech_table(q::Int, backend, leader)
     zt = generate_table(q; backend=backend)
-    ft = compute_zech_field_table(q; backend=backend)
+    ft = leader === nothing ? compute_zech_field_table(q; backend=backend) : leader.field_table
 
     order = Int64(3)^q - 1
 
@@ -113,12 +117,15 @@ function generate_zech_table(q::Int; backend=_default_backend())
         case3b_log[k+1] = c3b[exp_cpu[k+1]]
     end
 
-    leaders, sizes, steps, reps = compute_frobenius_leaders(q)
+    leaders, sizes, steps, reps = if leader === nothing
+        map(xs -> _backend_copy(backend, xs), compute_frobenius_leaders(q))
+    else
+        (leader.leaders, leader.leader_sizes, leader.leader_steps, leader.leader_reps)
+    end
 
     ZechCachedTable(zt, ft,
                     _backend_copy(backend, case1_log), _backend_copy(backend, case3b_log),
-                    _backend_copy(backend, leaders), _backend_copy(backend, sizes),
-                    _backend_copy(backend, steps), _backend_copy(backend, reps),
+                    leaders, sizes, steps, reps,
                     Int64(length(leaders)),
                     c1, c3b, q)
 end

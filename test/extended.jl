@@ -36,6 +36,12 @@ const LARGE_GPU_COUNT_RAN = Ref(false)
                         polynomial, K, table; backend=backend_info.backend)
                     @test count isa Int64
                     @test count == expected
+                    if backend_info.label == "Metal"
+                        setup = prepare_point_count_batch(
+                            degree; backend=backend_info.backend, quartic=:none)
+                        @test batch_point_count((polynomial, 2 * polynomial), K, setup) ==
+                              Int64[expected, expected]
+                    end
                 end
             end
         end

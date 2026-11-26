@@ -36,8 +36,10 @@ end
 # is r' = -(u⁴ + p'·u² + u); increment table[slot(p'), slot(r')].
 # ------------------------------------------------------------
 function compute_deg4_table_log(q::Int, ft::ZechFieldTable)
-    mp = get_minpoly(q)
-    FT = GF3Elem{q, mp}
+    _compute_deg4_table_log(q, ft, GF3Elem{q, get_minpoly(q)})
+end
+
+function _compute_deg4_table_log(q::Int, ft::ZechFieldTable, ::Type{FT}) where FT
     order = Int64(3)^q - 1
     dim   = order + 1                       # = 3^q slots per axis
 
@@ -70,7 +72,11 @@ function generate_deg4_table(q::Int; backend=_default_backend())
     if q < 1 || q > DEG4_TABLE_MAX_Q
         throw(ArgumentError("generate_deg4_table: q=$q outside [1, $DEG4_TABLE_MAX_Q]"))
     end
-    leader = generate_zech_leader_table(q; backend=backend)
+    _generate_deg4_table(generate_zech_leader_table(q; backend=backend), backend)
+end
+
+function _generate_deg4_table(leader::ZechLeaderTable, backend)
+    q = leader.q
     order  = Int64(3)^q - 1
     table  = compute_deg4_table_log(q, leader.field_table)
     inv3   = Int64(invmod(3, order == 0 ? 1 : order))   # order=0 only at q=1 → trivial

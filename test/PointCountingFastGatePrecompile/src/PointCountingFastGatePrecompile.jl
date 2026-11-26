@@ -65,6 +65,16 @@ function precompile_counts(backend)
     for id in ("analytic-plane-x4-q2", "analytic-plane-w4-q2", "analytic-union-planes-q2")
         PointCounting.naive_point_count(fixture_polynomial(fixtures[id]), K; backend)
     end
+
+    # Metal's launch guard above is valid during precompilation, when the
+    # public setup's runtime functional check is unavailable.
+    degrees = 1:degree
+    for (c, r) in ((:ztrace, :deg4table), (:zech, :gcd))
+        prepared = PointCounting._BatchDegree[
+            PointCounting._prepare_batch_degree(q, c, r, backend) for q in degrees]
+        setup = PointCounting.PointCountBatch(backend, degrees, prepared)
+        PointCounting.batch_point_counts([quartic, cubic, cubic], degrees, setup; chunk_size=2)
+    end
     return nothing
 end
 

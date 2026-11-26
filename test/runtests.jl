@@ -8,6 +8,7 @@ using GaloisFields
 using CUDA
 
 include("utils.jl")
+include("batch.jl")
 
 const FIXTURES = load_point_count_fixtures()
 const FIXTURE_BY_ID = Dict(fixture["id"] => fixture for fixture in FIXTURES)
@@ -193,6 +194,11 @@ flush(stdout)
                     @test_throws ArgumentError PointCounting.generate_tables(
                         2; cubic=:unknown, quartic=:gcd, backend=backend)
                     end_test_phase("validation_errors", validation_started)
+                end
+                if backend_info.label == "Metal"
+                    batch_started = begin_test_phase("metal_prepared_batches")
+                    test_metal_batch(backend)
+                    end_test_phase("metal_prepared_batches", batch_started)
                 end
             end
         end
