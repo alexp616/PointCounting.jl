@@ -16,11 +16,11 @@ julia --project=test benchmarks/metal_matched.jl
 ```
 
 The script verifies the active project, manifest, loaded PointCounting source,
-Metal extension source, and functional Metal backend. It records Julia,
-KernelAbstractions, Metal.jl, device, Julia image, source commit, package plus
-extension digest, benchmark script digest, and test environment digests in the
-CSV rows. Each count uses three raw `evals=1` samples by default; set
-`POINTCOUNTING_BENCH_SAMPLES` to change the sample count.
+Metal extension source, and functional Metal backend. The CSV rows record
+Julia, KernelAbstractions, Metal.jl, device, source commit, package plus
+extension digest, benchmark script digest, and test environment digests. The
+run log records the Julia system image. Each count uses three raw `evals=1`
+samples by default. Set `POINTCOUNTING_BENCH_SAMPLES` to change the sample count.
 
 The two CSVs are:
 
@@ -73,9 +73,9 @@ transfer. Times below are medians of the three raw samples.
 | 8 | seeded generic | 43,053,149 | 21.076 ms | 71.283 ms |
 | 8 | structured | 43,189,784 | 12.955 ms | 57.835 ms |
 
-The q8 cubic convenience call returned 43,095,241, built no quartic table,
-and had a 62.255 ms median end-to-end time. Its cubic table setup was 0.177 s
-and the measured arrays account for 27,284 bytes.
+The q8 cubic convenience refresh returned 43,095,241 with an empty quartic
+slot and a 24.6495 ms median end-to-end time. The separate cubic table
+setup took 0.016 s and its measured arrays account for 27,284 bytes.
 
 A clean setup-only pass recorded q8 table setup at 5.759 s for the trace cubic
 table, 4.689 s for the Zech table, 316.597 s for the degree-four table, and
@@ -89,23 +89,33 @@ Two profiling windows fell within the q8 table setup work. The q8 matched
 rows use setup times and storage from a separate setup run without profiling.
 A third window fell in the q11 depressed-cubic ztrace case. That row uses the
 setup and three count samples from a separate run without profiling. All other
-count samples and the convenience row come from the full matched run. Compare
+matched count samples come from the full matched run. Compare
 the q11 depressed-cubic methods as measurements from different fresh
 invocations with the same inputs and dependency versions.
 
 | Measurement retained | Git HEAD at launch | Benchmark script | Raw evidence log |
 | --- | --- | --- | --- |
-| Other count samples, other table setups and convenience | `3b2786349d1480eb4013c1eaa90b7e5d4549ff8b` | Original | `metal-bench-commit-A.log` |
+| Other matched count samples and table setups | `3b2786349d1480eb4013c1eaa90b7e5d4549ff8b` | Original | `metal-bench-commit-A.log` |
 | q8 matched table setups | `3b2786349d1480eb4013c1eaa90b7e5d4549ff8b` | Filtered harness from the working tree | `metal-bench-commit-A-clean-setup.log` |
 | q11 depressed-cubic ztrace count and setup | `dfe38b45be0dc1d8148a43abaf387d3da9a16a1c` | Committed filtered harness | `metal-bench-commit-A-refresh-q11-depressed.log` |
+| q8 cubic convenience count and setup | `695cf8feff79072eff1ae1e4af12bcbef24e3cc1` | Committed filtered harness | `q8-convenience-refresh.log` |
 
-The filtered harness at the two launches had identical bytes. The retained
-evidence includes the original CSVs, both scripts, and the test Project and
-Manifest used for all three runs. The CSV records the Git HEAD for the count
-run in `source_commit`, the count harness in `benchmark_script_sha256` and
-the setup harness in `table_setup_script_sha256`. All three runs used the
-same package and extension digest, test project digest and manifest digest,
-as recorded in each row. They used Julia's default system image.
+The two historical launches with the filtered harness used identical script
+bytes. The retained evidence includes the original CSVs, both scripts, and the
+test Project and Manifest used for all three historical runs. The CSV records
+the Git HEAD for the count run in `source_commit`, the count harness in
+`benchmark_script_sha256` and the setup harness in `table_setup_script_sha256`.
+The three historical runs share the same package and extension digest, test
+project digest, and manifest digest recorded in each row. They used Julia's
+default system image.
+
+The convenience refresh used the current locked test environment and Julia's
+default system image. This environment adds the local test precompile helper
+to the 253 entries in the historical manifest. The targeted run paired the
+`q8:seeded-generic-cubic:ztrace` selector with
+`q8:seeded-generic-cubic:convenience` so the harness reached the convenience
+measurement after its count agreement check. The matched CSV retains all 16
+historical rows with their original measurement identities.
 
 At q10 the counts exceed `typemax(Int32)`; at q11 they exceed
 `typemax(UInt32)` and remain within `Int64`. The routine correctness suite uses
