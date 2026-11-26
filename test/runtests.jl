@@ -168,6 +168,12 @@ flush(stdout)
                         @test PointCounting.naive_point_count(
                             polynomial, K; backend=backend) == expected
                     end
+                    if backend_info.label == "Metal"
+                        @test PointCounting.naive_point_count(
+                            fixture_polynomial(plane_w4_fixture), K;
+                            cubic=:generic, quartic=:deg4table, backend=backend) ==
+                            Int64(plane_w4_fixture["expected_count"])
+                    end
                     end_test_phase("analytic_boundaries", analytic_started)
 
                     # Invalid field and backend/table combinations fail before

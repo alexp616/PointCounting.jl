@@ -42,11 +42,23 @@ end
 # ------------------------------------------------------------
 function gpu_naive_point_count(f::MPolyRingElem, K::FqField;
                               backend=_default_backend(), table=nothing)
-    _validate_point_count_degree(Int(degree(K)))
+    _gpu_naive_point_count(f, K, nothing; backend=backend, table=table)
+end
+
+function _gpu_naive_point_count(f::MPolyRingElem, K::FqField,
+                               has_w4::Union{Nothing, Bool}; backend, table)
+    q = Int(degree(K))
+    _validate_point_count_degree(q)
     _is_cuda_backend(backend) && return _gpu_naive_point_count_cuda(f, K)
     if _is_metal_backend(backend)
-        q = Int(degree(K))
-        if _has_w4_term(f)
+        # The pure power determines the branch for quartics over a prime field.
+        # Keep the scan for direct calls and inputs where mixed w^4 terms or
+        # coefficient lifting can affect the existing dispatch.
+        if has_w4 === nothing || !(base_ring(f) isa FqField && isone(absolute_degree(base_ring(f)))) ||
+           total_degree(f) > 4
+            has_w4 = _has_w4_term(f)
+        end
+        if has_w4
             t = table === nothing ? generate_zech_table(q; backend=backend) : table
             if t isa Deg4CachedTable
                 return deg4table_naive_point_count(f, K, t; backend=backend)
