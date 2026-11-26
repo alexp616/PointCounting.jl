@@ -109,6 +109,20 @@ end
 
 alternating(a, b, n) = [isodd(i) ? a : b for i in 1:n]
 
+function paired_cubic_case(q, name, surfaces, expected, methods)
+    for (setup, _, _, _) in methods
+        @assert batch_point_count(surfaces, q, setup) == expected
+    end
+    for sample in 1:7
+        for (setup, _, cubic, quartic) in (isodd(sample) ? methods : reverse(methods))
+            batched() = batch_point_count(surfaces, q, setup)
+            record_sample(batched, expected, q, name, cubic, quartic,
+                          length(surfaces), "batch", 32, sample)
+        end
+    end
+    flush(stdout)
+end
+
 function benchmark_degree(q, vars)
     w, x, y, z = vars
     seed = 0x706f696e74 + q
@@ -145,15 +159,24 @@ function benchmark_degree(q, vars)
     end
 
     if q == 8
-        timed_setup(q, :ztrace, :none)
+        auto_cubic = timed_setup(q, :auto, :none)
         field = GF(3^q)
-        expected = naive_point_count(generic, field, trace_tables; cubic=:ztrace)
+        reference = [naive_point_count(f, field, trace_tables; cubic=:ztrace)
+                     for f in (generic, depressed)]
+        @assert batch_point_count([generic, depressed], q, auto_cubic) == reference
+        expected = reference[1]
         convenience() = naive_point_count(generic, field; backend=BACKEND)
         convenience() == expected || error("convenience count mismatch at degree 8")
         for sample in 1:3
             record_sample(convenience, expected, q, "seeded-generic-cubic", :ztrace, :gcd,
                           1, "scalar_with_setup", 0, sample)
         end
+        for n in (4, 16, 32)
+            paired_cubic_case(q, "paired-cubic-mix", alternating(generic, depressed, n),
+                              repeat(reference, n ÷ 2), methods)
+        end
+        paired_cubic_case(q, "paired-seeded-cubic", fill(generic, 32), fill(reference[1], 32), methods)
+        paired_cubic_case(q, "paired-depressed-cubic", fill(depressed, 32), fill(reference[2], 32), methods)
     end
 
     if include_quartic

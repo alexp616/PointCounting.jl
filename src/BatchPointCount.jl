@@ -84,7 +84,7 @@ end
 
 function _batch_methods(q, cubic, quartic)
     if cubic == :auto
-        cubic = q == 8 ? :zech : q == 11 ? :split : :ztrace
+        cubic = q == 11 ? :split : :ztrace
     end
     if quartic == :auto
         quartic = q <= DEG4_TABLE_MAX_Q ? :deg4table : q <= MAX_Q ? :gcd : :none

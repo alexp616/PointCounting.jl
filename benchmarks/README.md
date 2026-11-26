@@ -146,6 +146,8 @@ call with setup included.
 Degree 8 reuses the matched seeded and structured quartics and the matched
 seeded and depressed cubics. It measures singletons and alternating inputs up
 to 32 surfaces, including different chunk sizes at a fixed batch length.
+The paired cubic cases alternate the order of the two prepared methods to
+measure selector performance across mixed and single-shape batches.
 Degree 2 measures 64 interleaved cubic and quartic inputs, degree 10 compares
 the cubic methods on singletons and small batches, and degree 11 checks
 matched singletons and pairs with held-out shapes. Use the measurements as

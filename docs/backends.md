@@ -147,7 +147,9 @@ The setup must cover every requested degree and surface family.
 
 Setup accepts `cubic=:ztrace`, `:zech`, or `:none` and
 `quartic=:deg4table`, `:gcd`, or `:none`. With the default `:auto`, the
-cubic path uses Zech at degree 8 and ztrace at degree 10. At degree 11 it uses
+cubic path uses ztrace at degrees 8 and 10 based on the measured mixed batches.
+Zech remains an override for degree-8 inputs similar to the seeded generic
+shape, where it had higher measured throughput. At degree 11 the default uses
 ztrace when the coefficient of `w^2` is identically zero after the usual
 coordinate permutation and Zech otherwise. The degree-11 rule is based on
 representative shapes and can be overridden at setup. At the other degrees
