@@ -79,10 +79,8 @@ end
                                              n_terms::Int32, ky::Int32,
                                              zech_table,
                                              half_order::Int32,
-                                             order::Int32)
-    y0_2 = zech_mul(ky, ky, order)
-    y0_3 = zech_mul(y0_2, ky, order)
-    y0_4 = zech_mul(y0_2, y0_2, order)
+                                             order::Int32, powers=nothing)
+    y_powers = _zech_monomial_powers(powers, ky, order)
 
     h0_0 = ZECH_ZERO; h0_1 = ZECH_ZERO; h0_2 = ZECH_ZERO; h0_3 = ZECH_ZERO; h0_4 = ZECH_ZERO
     h1_0 = ZECH_ZERO; h1_1 = ZECH_ZERO; h1_2 = ZECH_ZERO; h1_3 = ZECH_ZERO
@@ -96,12 +94,7 @@ end
         ex = (ev >> 8) & 0xff
         ey = (ev >> 16) & 0xff
 
-        y_pow = if ey == 0x00; Int32(0)
-                elseif ey == 0x01; ky
-                elseif ey == 0x02; y0_2
-                elseif ey == 0x03; y0_3
-                else               y0_4
-                end
+        y_pow = _zech_monomial_power(y_powers, ey)
         contrib = cv == UInt32(2) ? zech_neg(y_pow, half_order, order) : y_pow
 
         if ew == 0x00
@@ -135,10 +128,8 @@ end
      h3_0, h3_1)
 end
 
-@inline function _zech_cubic_from_y(h, kx::Int32, zech_table, order::Int32)
-    x0_2 = zech_mul(kx, kx, order)
-    x0_3 = zech_mul(x0_2, kx, order)
-    x0_4 = zech_mul(x0_2, x0_2, order)
+@inline function _zech_cubic_from_y(h, kx::Int32, zech_table, order::Int32, powers=nothing)
+    _, _, x0_2, x0_3, x0_4 = _zech_monomial_powers(powers, kx, order)
     g3 = zech_add(h[13], zech_mul(h[14], kx, order), zech_table, order)
     g2 = zech_add(zech_add(h[10], zech_mul(h[11], kx, order), zech_table, order),
                   zech_mul(h[12], x0_2, order), zech_table, order)
@@ -192,7 +183,7 @@ end
                                          case3b_exp::Int64,
                                          half_order::Int32, order::Int32,
                                          q_pow::Int64,
-                                         chunks_per_leader::Int64) where METHOD
+                                         chunks_per_leader::Int64, powers=nothing) where METHOD
     lidx = (item - 1) ÷ chunks_per_leader
     cidx = (item - 1) % chunks_per_leader
     x_lin = cidx * ZECH_CHUNK
@@ -207,7 +198,7 @@ end
         kx = x_lin == 0 ? ZECH_ZERO : Int32(x_lin - 1)
         canonical, m0 = _zech_orbit_info(kx, reps, t_step, order)
         if canonical
-            g0, g1, g2, g3 = _zech_cubic_from_y(h, kx, zech_table, order)
+            g0, g1, g2, g3 = _zech_cubic_from_y(h, kx, zech_table, order, powers)
             nroots = _zech_cubic_root_count(Val(METHOD), g0, g1, g2, g3,
                                              trace_bits, zech_table,
                                              case1_log, case3b_log,
@@ -225,11 +216,12 @@ end
                                           zech_table, case1_log, case3b_log,
                                           trace_bits, case3b_exp::Int64,
                                           half_order::Int32, order::Int32,
-                                          q_pow::Int64, leaders, leader_sizes) where METHOD
+                                          q_pow::Int64, leaders, leader_sizes,
+                                          powers=nothing) where METHOD
     x0 = @inbounds leaders[i]
     s = @inbounds leader_sizes[i]
     g0, g1, g2, g3 = _build_g_2d_zech(f_coeffs, f_exps, n_terms, x0,
-                                      zech_table, half_order, order)
+                                      zech_table, half_order, order, powers)
     nroots = _zech_cubic_root_count(Val(METHOD), g0, g1, g2, g3,
                                      trace_bits, zech_table,
                                      case1_log, case3b_log,
@@ -241,10 +233,8 @@ end
                                                n_terms::Int32, ky::Int32,
                                                zech_table,
                                                half_order::Int32,
-                                               order::Int32)
-    y0_2 = zech_mul(ky, ky, order)
-    y0_3 = zech_mul(y0_2, ky, order)
-    y0_4 = zech_mul(y0_2, y0_2, order)
+                                               order::Int32, powers=nothing)
+    y_powers = _zech_monomial_powers(powers, ky, order)
 
     h0_0 = ZECH_ZERO; h0_1 = ZECH_ZERO; h0_2 = ZECH_ZERO; h0_3 = ZECH_ZERO; h0_4 = ZECH_ZERO
     h1_0 = ZECH_ZERO; h1_1 = ZECH_ZERO; h1_2 = ZECH_ZERO; h1_3 = ZECH_ZERO
@@ -259,12 +249,7 @@ end
         ex = (ev >> 8) & 0xff
         ey = (ev >> 16) & 0xff
 
-        y_pow = if ey == 0x00; Int32(0)
-                elseif ey == 0x01; ky
-                elseif ey == 0x02; y0_2
-                elseif ey == 0x03; y0_3
-                else               y0_4
-                end
+        y_pow = _zech_monomial_power(y_powers, ey)
         contrib = cv == UInt32(2) ? zech_neg(y_pow, half_order, order) : y_pow
 
         if ew == 0x00
@@ -316,6 +301,12 @@ end
     (g0, g1, g2, g3, h[15])
 end
 
+@inline _zech_quartic_from_y(h, kx, zech_table, order, ::Nothing) =
+    _zech_quartic_from_y(h, kx, zech_table, order)
+
+@inline _zech_quartic_from_y(h, kx, zech_table, order, powers) =
+    (_zech_cubic_from_y(h, kx, zech_table, order, powers)..., h[15])
+
 @inline function _zech_quartic_y_coefficients_at(y_coefficients, leader::Int64)
     h0 = @inbounds y_coefficients[leader, 1]
     h1 = @inbounds y_coefficients[leader, 2]
@@ -357,7 +348,7 @@ end
                                            leader_steps, leader_reps,
                                            half_order::Int32, order::Int32,
                                            q::Int, q_pow::Int64,
-                                           chunks_per_leader::Int64) where METHOD
+                                           chunks_per_leader::Int64, powers=nothing) where METHOD
     lidx = (item - 1) ÷ chunks_per_leader
     cidx = (item - 1) % chunks_per_leader
     x_lin = cidx * ZECH_CHUNK
@@ -373,7 +364,7 @@ end
         canonical, m0 = _zech_orbit_info(kx, reps, t_step, order)
         if canonical
             g0, g1, g2, g3, g4 = _zech_quartic_from_y(h, kx,
-                                                      zech_table, order)
+                                                      zech_table, order, powers)
             nroots = _zech_quartic_root_count(Val(METHOD), g0, g1, g2, g3, g4,
                                                table2d, cbrt_log, dim,
                                                zech_table, half_order, order,
@@ -390,12 +381,12 @@ end
                                             zech_table, table2d, cbrt_log,
                                             dim::Int64, leaders, leader_sizes,
                                             half_order::Int32, order::Int32,
-                                            q::Int, q_pow::Int64) where METHOD
+                                            q::Int, q_pow::Int64, powers=nothing) where METHOD
     x0 = @inbounds leaders[i]
     s = @inbounds leader_sizes[i]
     g0, g1, g2, g3, g4 = _build_g_2d_zech_deg4(f_coeffs, f_exps, n_terms,
                                                x0, zech_table,
-                                               half_order, order)
+                                               half_order, order, powers)
     nroots = _zech_quartic_root_count(Val(METHOD), g0, g1, g2, g3, g4,
                                        table2d, cbrt_log, dim, zech_table,
                                        half_order, order, q, q_pow)

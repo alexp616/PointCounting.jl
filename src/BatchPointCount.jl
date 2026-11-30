@@ -12,11 +12,12 @@ struct _BatchMethod{M,T}
     table::T
 end
 
-struct _BatchGeometry{FT}
+struct _BatchGeometry{FT,P}
     field::Type{FT}
     q::Int
     qn::Int64
     layout::_BatchLayout
+    powers::P
 end
 
 struct _BatchDegree{G,C,Q}
@@ -127,7 +128,7 @@ function _prepare_batch_degree(q, cubic, quartic, backend)
         nothing
     end
 
-    _BatchDegree(_batch_geometry(q, wants_leader ? leader : zech), cubic_method, quartic_method)
+    _BatchDegree(_batch_geometry(q, wants_leader ? leader : zech, backend), cubic_method, quartic_method)
 end
 
 function _prepare_zech_tables(q, backend; wants_leader, wants_zech)
@@ -136,10 +137,22 @@ function _prepare_zech_tables(q, backend; wants_leader, wants_zech)
     leader, zech
 end
 
-function _batch_geometry(q, table)
+function _batch_geometry(q, table, backend)
     leader = _batch_leader(table)
-    qn = leader.field_table.q
-    _BatchGeometry(GF3Elem{q, get_minpoly(q)}, q, qn, _batch_layout(leader.n_leaders, qn))
+    ft = leader.field_table
+    # The affine chart first applies y^e to the packed coefficients, then
+    # applies x^e to the resulting polynomials. Both factors use this same
+    # table. Only powers 2 through 4 need storage, including at zero.
+    powers = Matrix{Int32}(undef, ft.q, 3)
+    for k in ZECH_ZERO:(ft.order - Int32(1))
+        _, _, k2, k3, k4 = _zech_monomial_powers(k, ft.order)
+        row = k + Int32(2)
+        @inbounds powers[row, 1] = k2
+        @inbounds powers[row, 2] = k3
+        @inbounds powers[row, 3] = k4
+    end
+    _BatchGeometry(GF3Elem{q, get_minpoly(q)}, q, ft.q, _batch_layout(leader.n_leaders, ft.q),
+                   _backend_copy(backend, powers))
 end
 
 function _batch_layout(leaders, qn)
@@ -327,7 +340,8 @@ function _count_batch_chunks!(dest, packed, indices, method::_BatchMethod,
     isempty(indices) && return
     leader = _batch_leader(method.table)
     method_data = _batch_method_data(method.selector, method.table, data.q, data.qn)
-    limit = Int(min(chunk_size, data.layout.max_surfaces))
+    # The surface dimension also has a 65,535-group limit on CUDA.
+    limit = Int(min(chunk_size, data.layout.max_surfaces, KA_COUNT_MAX_WORKGROUPS))
     for positions in Iterators.partition(indices, limit)
         _count_batch_chunk!(dest, packed, positions, method, method_data, leader, data, backend)
     end
@@ -376,14 +390,14 @@ function _launch_batch_chunk(backend, method, method_data, leader, data,
     counts = KernelAbstractions.allocate(backend, Int64, (n_surfaces,))
 
     ka_batch_count_2d!(backend, workgroup)(
-        partials_2d, coeffs, exps, term_counts, method, method_data,
+        partials_2d, coeffs, exps, term_counts, method, method_data, data.powers,
         ft.zech_table, leader.leaders, leader.leader_sizes,
         ft.half_order, ft.order, data.q, data.qn, layout.leaders; ndrange=leader_range)
     ka_batch_y_coefficients!(backend, workgroup)(
-        y_coefficients, coeffs, exps, term_counts, Val(cubic), ft.zech_table,
+        y_coefficients, coeffs, exps, term_counts, Val(cubic), data.powers, ft.zech_table,
         leader.leaders, ft.half_order, ft.order, layout.leaders; ndrange=leader_range)
     ka_batch_count_3d!(backend, workgroup)(
-        partials_3d, y_coefficients, method, method_data, ft.zech_table,
+        partials_3d, y_coefficients, method, method_data, data.powers, ft.zech_table,
         leader.leaders, leader.leader_sizes, leader.leader_steps, leader.leader_reps,
         ft.half_order, ft.order, data.q, data.qn, layout.chunks, layout.items; ndrange=count_range)
     ka_batch_reduce!(backend, workgroup)(

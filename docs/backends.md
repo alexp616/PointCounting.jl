@@ -59,15 +59,14 @@ single Zech table for both slots. The direct methods are
 `ztrace_naive_point_count`, `zech_naive_point_count`,
 `deg4table_naive_point_count`, and `zech_naive_point_count_deg4`.
 
-CUDA calls continue to use the existing CUDA kernels, including the Zech
-warp-level reduction paths. Other backends use KernelAbstractions workgroups
-and `@groupreduce`; each group writes an `Int64` partial and the host combines
-partials with checked addition. The launch, enumeration, and reduction kernels
-remain backend-specific, while field arithmetic, polynomial evaluation, and
-root-counting helpers are shared. The routine correctness suite compares
-actual GPU counts against checked-in independently sourced fixtures and
-analytic projective counts; it does not compute a CPU point-count oracle. On
-Apple Silicon it requires functional Metal, and it also runs CUDA cases when
+Scalar CUDA calls use the CUDA kernels, including the Zech warp-level
+reductions. Portable scalar calls use KernelAbstractions workgroups and
+`@groupreduce`. Each group writes an `Int64` partial and the host combines
+partials with checked addition. The portable and CUDA scalar kernels share
+field arithmetic, polynomial evaluation, and root-counting helpers. The
+routine correctness suite compares GPU counts against independently sourced
+fixtures and analytic projective counts. On Apple Silicon it requires
+functional Metal, and it also runs CUDA cases when
 CUDA is functional. See [`test/README.md`](../test/README.md) for the gate and
 opt-in large GPU checks. Per-coordinate and orbit weights are widened before
 multiplication. Point-count entry points reject extension degrees
@@ -162,11 +161,23 @@ ztrace at degree 13. Use `quartic=:none` for cubic-only workloads or
 degrees. The quartic lookup payload alone is about 43 MB at degree 8 and
 387 MB at degree 9.
 
-The batch entry points require a functional Metal backend. They group surfaces
-by counting method at each degree and launch workgroups with a surface
-dimension. Each chunk reduces partials on the device and returns one count
-per surface. `chunk_size` defaults to 32 and caps the number of surfaces in
-one launch, subject to a per-degree scratch memory bound. Tables are shared
-across methods where possible and reused across calls. See
+The mixed `PointCountBatch` setup requires a functional Metal backend. The
+mixed calls group surfaces by counting method at each degree and launch
+workgroups with a surface dimension. Each chunk reduces partials on the device
+and returns one count per surface. `chunk_size` defaults to 32 and caps the
+number of surfaces in one launch, subject to a per-degree scratch memory
+bound. Tables are shared across methods where possible and reused across calls. See
 [`benchmarks/README.md`](../benchmarks/README.md#prepared-metal-batches) for the
 matched workload, chunk sizes, and setup timing procedure.
+
+Typed cubic and quartic plans use the same portable batch kernels on Metal
+and CUDA. Each prepared degree stores squares, cubes, and fourth powers of
+field elements. Both chart coordinates reuse the table across surfaces.
+`batch_point_count` returns one `Int64` per surface at an exact degree.
+`batch_point_counts` accepts a consecutive range or an integer `n` for
+`1:n` and returns a matrix with a column per degree. Prepare a plan that
+covers the requested degrees, then reuse it across blocks of raw or packed
+surfaces. For quartic plans, automatic scalar selection uses GCD. On Metal,
+automatic bulk selection uses the degree-four table through degree 9 and GCD
+at degrees 10 and 11. CUDA uses GCD as its bulk default. The degree-four table
+adds one-time setup and quadratic storage in the field size.

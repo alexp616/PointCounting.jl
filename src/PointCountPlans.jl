@@ -40,7 +40,7 @@ Prepare one extension degree or a nonempty consecutive integer range. Set
 `scalar` and `bulk` independently to `:ztrace` (through degree 13) or
 `:zech` (through degree 11). `:auto` selects `:ztrace` for every degree.
 The default backend follows [`naive_point_count`](@ref). Prepared batch
-calls currently require Metal.
+calls require a functional Metal or CUDA backend.
 """
 function prepare_cubic_plan(degrees::_PlanDegrees; scalar::Symbol=:auto,
                             bulk::Symbol=:auto, backend=_default_backend())
@@ -53,10 +53,11 @@ end
 
 Prepare one extension degree or a nonempty consecutive integer range. Set
 `scalar` and `bulk` independently to `:gcd` (through degree 11) or
-`:deg4table` (through degree 9). `:auto` selects `:gcd` for every degree.
-The `:deg4table` choice builds a quadratic-size lookup table. The default
-backend follows [`naive_point_count`](@ref). Prepared batch calls currently
-require Metal.
+`:deg4table` (through degree 9). With `:auto`, scalar calls use `:gcd`.
+Prepared bulk calls use `:deg4table` on Metal through degree 9 and `:gcd`
+otherwise. The `:deg4table` choice builds a quadratic-size lookup table.
+The default backend follows [`naive_point_count`](@ref). Prepared batch
+calls require a functional Metal or CUDA backend.
 """
 function prepare_quartic_plan(degrees::_PlanDegrees; scalar::Symbol=:auto,
                               bulk::Symbol=:auto, backend=_default_backend())
@@ -75,10 +76,20 @@ function _prepare_plan_degrees(family, degrees, scalar, bulk, backend)
     requested = _plan_degrees(degrees)
     backend isa KernelAbstractions.Backend && KernelAbstractions.functional(backend) ||
         throw(ArgumentError("point-count plans require a functional backend"))
-    methods = [(_plan_method(family, q, scalar), _plan_method(family, q, bulk)) for q in requested]
+    methods = [(_plan_method(family, q, scalar), _plan_bulk_method(family, q, bulk, backend))
+               for q in requested]
     prepared = _PlanDegree[_prepare_plan_degree(family, q, s, b, backend)
                            for (q, (s, b)) in zip(requested, methods)]
     requested, prepared
+end
+
+_plan_bulk_method(family, q, method, backend) = _plan_method(family, q, method)
+
+function _plan_bulk_method(family::Val{:quartic}, q, method, backend)
+    if method === :auto && q <= DEG4_TABLE_MAX_Q && _is_metal_backend(backend)
+        return :deg4table
+    end
+    _plan_method(family, q, method)
 end
 
 function _plan_method(::Val{:cubic}, q, method)
@@ -108,7 +119,8 @@ function _prepare_plan_degree(::Val{:cubic}, q, scalar, bulk, backend)
     scalar_table = scalar == :ztrace ? leader : zech
     bulk_table = bulk == :ztrace ? leader : zech
     tables = PointCountTable(q, scalar_table, nothing, backend)
-    _PlanDegree(_batch_geometry(q, bulk_table), tables, Val(scalar), _BatchMethod(Val(bulk), bulk_table))
+    _PlanDegree(_batch_geometry(q, bulk_table, backend), tables, Val(scalar),
+                _BatchMethod(Val(bulk), bulk_table))
 end
 
 function _prepare_plan_degree(::Val{:quartic}, q, scalar, bulk, backend)
@@ -121,7 +133,7 @@ function _prepare_plan_degree(::Val{:quartic}, q, scalar, bulk, backend)
     method = bulk == :deg4table ? _BatchMethod(Val(:table), deg4) :
              _BatchMethod(Val(:gcd), wants_zech ? zech : leader)
     tables = PointCountTable(q, nothing, scalar_table, backend)
-    _PlanDegree(_batch_geometry(q, method.table), tables, Val(scalar), method)
+    _PlanDegree(_batch_geometry(q, method.table, backend), tables, Val(scalar), method)
 end
 
 function _pack_family_surface(f, ::Val{Family}) where Family
@@ -157,7 +169,8 @@ end
 """
     pack_point_count_surfaces(surfaces, plan)
 
-Validate and pack a vector or tuple for repeated calls to [`batch_point_count`](@ref).
+Validate and pack a vector or tuple for repeated calls to [`batch_point_count`](@ref)
+or [`batch_point_counts`](@ref).
 Each surface must be homogeneous of total degree at most four in four variables,
 with coefficients in or lifting to F₃. The first variable is `w`. The zero
 polynomial is allowed with a cubic plan.
@@ -176,8 +189,16 @@ end
 function _plan_degree(n::Integer, plan::_PointCountPlan, backend)
     q = _validate_batch_degree(n)
     q in plan.degrees || throw(ArgumentError("degree $q is outside prepared degrees $(plan.degrees)"))
-    backend == plan.backend || throw(ArgumentError("requested backend does not match the point-count plan"))
+    _require_plan_backend(plan, backend)
     plan.prepared[q - first(plan.degrees) + 1]
+end
+
+function _require_plan_backend(plan, backend)
+    backend == plan.backend || throw(ArgumentError("requested backend does not match the point-count plan"))
+    if _is_cuda_backend(backend)
+        CUDA.device(first(plan.prepared).geometry.powers) == CUDA.device() ||
+            throw(ArgumentError("active CUDA device does not match the point-count plan"))
+    end
 end
 
 """
@@ -219,14 +240,14 @@ Count the surfaces over F_(3^n) using the prepared bulk method. Return a
 `Vector{Int64}` in input order, preserving repeated surfaces. Provide a vector
 or tuple of polynomials in the plan's family or reuse [`PackedPointCountSurfaces`](@ref).
 `chunk_size` bounds the number of surfaces per launch, subject to the scratch
-memory budget. Prepared batch calls currently require Metal.
+memory budget and launch limits. Prepared batch calls require a functional
+Metal or CUDA backend.
 """
 function batch_point_count(surfaces::Union{AbstractVector,Tuple,PackedPointCountSurfaces},
                            n::Integer, plan::_PointCountPlan; backend=plan.backend,
                            chunk_size::Integer=DEFAULT_BATCH_CHUNK_SIZE)
     data = _plan_degree(n, plan, backend)
-    _is_metal_backend(backend) || throw(ArgumentError("prepared batch point counting requires Metal"))
-    chunk_size > 0 || throw(ArgumentError("chunk_size must be positive"))
+    _validate_plan_batch_options(backend, chunk_size)
     packed = _packed_surfaces(surfaces, plan)
     result = Vector{Int64}(undef, length(packed))
     _count_plan_batch!(result, packed, data, backend, chunk_size)
@@ -236,6 +257,46 @@ end
 batch_point_count(surfaces::Union{AbstractVector,Tuple,PackedPointCountSurfaces},
                   K::FqField, plan::_PointCountPlan; kwargs...) =
     batch_point_count(surfaces, _counting_field_degree(K), plan; kwargs...)
+
+"""
+    batch_point_counts(surfaces, degrees::AbstractRange, plan; backend=plan.backend, chunk_size=32)
+    batch_point_counts(surfaces, n::Integer, plan; backend=plan.backend, chunk_size=32)
+
+Count a block of surfaces at every degree in a nonempty consecutive range.
+An integer `n` requests degrees `1:n`. The plan must cover the full range.
+Return a `Matrix{Int64}` with one row per input surface and one column per
+degree. An empty block has zero rows. Raw inputs are validated and packed
+once per call. Reuse the plan for each block, or pass a
+[`PackedPointCountSurfaces`](@ref) to reuse the packing across calls.
+"""
+function batch_point_counts(surfaces::Union{AbstractVector,Tuple,PackedPointCountSurfaces},
+                            degrees::AbstractRange{<:Integer}, plan::_PointCountPlan;
+                            backend=plan.backend, chunk_size::Integer=DEFAULT_BATCH_CHUNK_SIZE)
+    requested = _validate_batch_degrees(degrees)
+    first(requested) in plan.degrees && last(requested) in plan.degrees ||
+        throw(ArgumentError("requested degrees $requested are outside prepared degrees $(plan.degrees)"))
+    _require_plan_backend(plan, backend)
+    _validate_plan_batch_options(backend, chunk_size)
+
+    packed = _packed_surfaces(surfaces, plan)
+    result = Matrix{Int64}(undef, length(packed), length(requested))
+    for (column, q) in enumerate(requested)
+        data = plan.prepared[q - first(plan.degrees) + 1]
+        _count_plan_batch!(view(result, :, column), packed, data, backend, chunk_size)
+    end
+    result
+end
+
+batch_point_counts(surfaces::Union{AbstractVector,Tuple,PackedPointCountSurfaces},
+                   n::Integer, plan::_PointCountPlan; kwargs...) =
+    batch_point_counts(surfaces, 1:_validate_batch_degree(n), plan; kwargs...)
+
+function _validate_plan_batch_options(backend, chunk_size)
+    (_is_metal_backend(backend) || _is_cuda_backend(backend)) &&
+        KernelAbstractions.functional(backend) ||
+        throw(ArgumentError("prepared batch point counting requires a functional Metal or CUDA backend"))
+    chunk_size > 0 || throw(ArgumentError("chunk_size must be positive"))
+end
 
 function _count_plan_batch!(dest, packed, data::_PlanDegree, backend, chunk_size)
     _count_batch_chunks!(dest, packed, eachindex(packed), data.bulk, data.geometry, backend, chunk_size)

@@ -197,7 +197,7 @@ flush(stdout)
                     end_test_phase("validation_errors", validation_started)
                 end
                 plans_started = begin_test_phase("$(lowercase(backend_info.label))_plans")
-                test_point_count_plans(backend; bulk_tests=backend_info.label == "Metal")
+                test_point_count_plans(backend)
                 end_test_phase("$(lowercase(backend_info.label))_plans", plans_started)
                 if backend_info.label == "Metal"
                     batch_started = begin_test_phase("metal_prepared_batches")

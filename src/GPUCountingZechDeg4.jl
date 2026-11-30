@@ -70,12 +70,10 @@ end
 
 function _build_g_2d_zech_deg4(f_coeffs, f_exps, n_terms::Int32,
                                 x0::Int32, zech_table,
-                                half_order::Int32, order::Int32)
+                                half_order::Int32, order::Int32, powers=nothing)
     g0 = ZECH_ZERO; g1 = ZECH_ZERO; g2 = ZECH_ZERO; g3 = ZECH_ZERO; g4 = ZECH_ZERO
 
-    x0_2 = zech_mul(x0, x0, order)
-    x0_3 = zech_mul(x0_2, x0, order)
-    x0_4 = zech_mul(x0_2, x0_2, order)
+    x_powers = _zech_monomial_powers(powers, x0, order)
 
     for i in 1:n_terms
         cv = @inbounds f_coeffs[i]
@@ -87,12 +85,7 @@ function _build_g_2d_zech_deg4(f_coeffs, f_exps, n_terms::Int32,
 
         ez > 0 && continue   # z = 0
 
-        contrib = if ex == 0x00; Int32(0)
-                  elseif ex == 0x01; x0
-                  elseif ex == 0x02; x0_2
-                  elseif ex == 0x03; x0_3
-                  else               x0_4
-                  end
+        contrib = _zech_monomial_power(x_powers, ex)
         if cv == UInt32(2)
             contrib = zech_neg(contrib, half_order, order)
         end
