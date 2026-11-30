@@ -112,7 +112,105 @@ run a CPU point-count oracle. See
 [`benchmarks/README.md`](../benchmarks/README.md) for the matched-input Metal
 benchmark workflow and recorded results.
 
-## Prepared Metal batches
+## Prepared cubic and quartic plans
+
+Use `prepare_cubic_plan` when the degree in `w` is at most three and
+`prepare_quartic_plan` when the coefficient of `w^4` is nonzero. The plans use
+the supplied variable order, with `w` first. Each input must be homogeneous of
+total degree at most four in four variables, with coefficients that lift to F₃.
+A cubic plan also accepts the zero polynomial.
+
+```julia
+using PointCounting, Metal
+using Oscar: GF, degree, polynomial_ring
+
+backend = Metal.MetalBackend()
+_, (w, x, y, z) = polynomial_ring(GF(3), 4)
+f = w^3*x - w*x^3
+g = w^4 - x^4
+surfaces = [g, f, x^4, g]
+cubics = filter(h -> degree(h, 1) <= 3, surfaces)
+quartics = filter(h -> degree(h, 1) == 4, surfaces)
+
+cubic_plan = prepare_cubic_plan(1:3; backend)
+quartic_plan = prepare_quartic_plan(1:3; backend)
+
+cubic_single = naive_point_count(f, 1, cubic_plan)            # 40
+quartic_single = naive_point_count(g, 1, quartic_plan)        # 22
+cubic_exact = batch_point_count(cubics, 2, cubic_plan)         # [334, 91]
+quartic_exact = batch_point_count(quartics, 2, quartic_plan)   # [334, 334]
+
+cubic_counts = batch_point_counts(cubics, 3, cubic_plan)           # degrees 1:3
+quartic_counts = batch_point_counts(quartics, 2:3, quartic_plan)   # degrees 2:3
+```
+
+Plan construction takes an exact degree or a nonempty consecutive increasing
+range. It checks both method choices at every requested degree before building
+tables. `naive_point_count` and `batch_point_count` take an exact degree or an
+Oscar field of characteristic three. `batch_point_count` returns a
+`Vector{Int64}`. The plural `batch_point_counts` takes an explicit range or an
+integer `n` for `1:n` and returns a `Matrix{Int64}` with surfaces in input order
+and columns in degree order. Both batch calls preserve repeats and accept empty
+blocks. Counting checks degree coverage and backend compatibility before launch.
+
+Reuse a plan across surface blocks on its backend and, for CUDA, its device.
+Raw vectors or tuples are validated and packed once per batch call, even when
+counting several degrees. To reuse the same block in later calls, validate and
+pack it with `pack_point_count_surfaces(cubics, cubic_plan)`. The packed block
+can be used with any plan of the same family. The device `chunk_size` keyword
+caps surfaces per launch, subject to scratch space and backend launch limits.
+
+Set `scalar` and `bulk` independently when preparing a plan.
+
+| Plan | Explicit selectors and supported degrees | `scalar=:auto` | `bulk=:auto` |
+| --- | --- | --- | --- |
+| Cubic | `:ztrace` at 1–13, `:zech` at 1–11 | `:ztrace` | `:ztrace` |
+| Quartic | `:gcd` at 1–11, `:deg4table` at 1–9 | `:gcd` | `:deg4table` on Metal at 1–9, `:gcd` at 10–11 on Metal and 1–11 on CUDA |
+
+Each prepared degree builds the data selected by both methods up front.
+Matching methods share their tables. Different methods reuse common field and
+leader data and retain any method-specific lookup tables. The bulk kernels
+share one linear-size table of squares, cubes, and fourth powers for both chart
+coordinates across the surfaces. Selecting `:deg4table` for either method
+also builds a lookup quadratic in the field size. For example,
+`prepare_quartic_plan(1:3; scalar=:gcd, bulk=:gcd, backend)` avoids that lookup
+on Metal as well as CUDA.
+
+### Streaming on CUDA
+
+Pass an iterator of `(surface_id, polynomial)` pairs from the same family.
+This quartic example prepares once, holds one host block and its result matrix
+at a time, and writes each block with its original IDs. Use IDs without tabs
+or newlines. The output columns are the ID followed by counts for degrees `1:n`.
+
+```julia
+using CUDA, PointCounting
+
+function write_quartic_counts(io, records, n; block_size, backend=CUDA.CUDABackend())
+    plan = prepare_quartic_plan(1:n; backend)
+    for block in Iterators.partition(records, block_size)
+        counts = batch_point_counts([f for (_, f) in block], n, plan)
+        for (row, (id, _)) in enumerate(block)
+            println(io, id, '\t', join(view(counts, row, :), '\t'))
+        end
+        flush(io)
+    end
+end
+
+open("quartic_counts.tsv", "w") do io
+    # Use g and w from the plan example above.
+    records = (("surface-$id", h) for (id, h) in ((17, g), (4, w^4), (29, g)))
+    write_quartic_counts(io, records, 2; block_size=2)
+end
+```
+
+Typed batch calls require a functional Metal or CUDA backend. The plan
+examples and streaming loop were checked on Metal against analytic counts.
+CUDA validation covered launch argument conversion and CUDA-targeted Julia IR
+inference for both families. CUDA device execution and PTX generation remain
+unverified.
+
+## Prepared Metal batches for mixed inputs
 
 Load `Metal` before setup. `prepare_point_count_batch` prepares the field,
 method tables, and launch sizes for one extension degree or a consecutive
@@ -169,15 +267,3 @@ number of surfaces in one launch, subject to a per-degree scratch memory
 bound. Tables are shared across methods where possible and reused across calls. See
 [`benchmarks/README.md`](../benchmarks/README.md#prepared-metal-batches) for the
 matched workload, chunk sizes, and setup timing procedure.
-
-Typed cubic and quartic plans use the same portable batch kernels on Metal
-and CUDA. Each prepared degree stores squares, cubes, and fourth powers of
-field elements. Both chart coordinates reuse the table across surfaces.
-`batch_point_count` returns one `Int64` per surface at an exact degree.
-`batch_point_counts` accepts a consecutive range or an integer `n` for
-`1:n` and returns a matrix with a column per degree. Prepare a plan that
-covers the requested degrees, then reuse it across blocks of raw or packed
-surfaces. For quartic plans, automatic scalar selection uses GCD. On Metal,
-automatic bulk selection uses the degree-four table through degree 9 and GCD
-at degrees 10 and 11. CUDA uses GCD as its bulk default. The degree-four table
-adds one-time setup and quadratic storage in the field size.
