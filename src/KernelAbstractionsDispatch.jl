@@ -240,9 +240,15 @@ function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable
 
     _has_w4_term(f) && return zech_naive_point_count_deg4(f, K, t; backend=backend)
 
-    ft = t.field_table
     FT = GF3Elem{q, get_minpoly(q)}
-    host_coeffs, host_exps, n_terms = poly_to_host(f)
+    _zech_scalar_count(poly_to_host(f)..., FT, q, qn, t, backend)
+end
+
+function _zech_scalar_count(host_coeffs, host_exps, n_terms, ::Type{FT}, q, qn,
+                            t::ZechCachedTable, backend) where FT
+    _is_cuda_backend(backend) &&
+        return _zech_naive_point_count_cuda(host_coeffs, host_exps, n_terms, FT, q, qn, t)
+    ft = t.field_table
     f_coeffs = _on_backend(backend, host_coeffs)
     f_exps = _on_backend(backend, host_exps)
     zech = _on_backend(backend, ft.zech_table)
@@ -288,7 +294,14 @@ function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTab
     end
 
     FT = GF3Elem{q, get_minpoly(q)}
-    host_coeffs, host_exps, n_terms = poly_to_host(f)
+    _ztrace_scalar_count(poly_to_host(f)..., FT, q, qn, t, backend)
+end
+
+function _ztrace_scalar_count(host_coeffs, host_exps, n_terms, ::Type{FT}, q, qn,
+                              t::ZechLeaderTable, backend) where FT
+    _is_cuda_backend(backend) &&
+        return _ztrace_naive_point_count_cuda(host_coeffs, host_exps, n_terms, FT, q, qn, t)
+    ft = t.field_table
     f_coeffs = _on_backend(backend, host_coeffs)
     f_exps = _on_backend(backend, host_exps)
     zech = _on_backend(backend, ft.zech_table)
@@ -327,7 +340,14 @@ function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCached
     Int(ft.q) == qn || throw(ArgumentError("ZechFieldTable q=$(ft.q) does not match field size $qn"))
 
     FT = GF3Elem{q, get_minpoly(q)}
-    host_coeffs, host_exps, n_terms = poly_to_host(f)
+    _gcd_scalar_count(poly_to_host(f)..., FT, q, qn, t, backend)
+end
+
+function _gcd_scalar_count(host_coeffs, host_exps, n_terms, ::Type{FT}, q, qn,
+                           t::ZechCachedTable, backend) where FT
+    _is_cuda_backend(backend) &&
+        return _zech_naive_point_count_deg4_cuda(host_coeffs, host_exps, n_terms, FT, q, qn, t)
+    ft = t.field_table
     f_coeffs = _on_backend(backend, host_coeffs)
     f_exps = _on_backend(backend, host_exps)
     zech = _on_backend(backend, ft.zech_table)
@@ -364,10 +384,16 @@ function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4Cache
     _has_w4_term(f) || throw(DomainError(f, "deg4table_naive_point_count requires a nonzero w^4 coefficient; use ztrace_naive_point_count for the cubic case"))
 
     qn = Int64(3)^q
+    FT = GF3Elem{q, get_minpoly(q)}
+    _deg4table_scalar_count(poly_to_host(f)..., FT, q, qn, dt, backend)
+end
+
+function _deg4table_scalar_count(host_coeffs, host_exps, n_terms, ::Type{FT}, q, qn,
+                                 dt::Deg4CachedTable, backend) where FT
+    _is_cuda_backend(backend) &&
+        return _deg4table_naive_point_count_cuda(host_coeffs, host_exps, n_terms, FT, q, qn, dt)
     leader = dt.leader
     ft = leader.field_table
-    FT = GF3Elem{q, get_minpoly(q)}
-    host_coeffs, host_exps, n_terms = poly_to_host(f)
     f_coeffs = _on_backend(backend, host_coeffs)
     f_exps = _on_backend(backend, host_exps)
     zech = _on_backend(backend, ft.zech_table)

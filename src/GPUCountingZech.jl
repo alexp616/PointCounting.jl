@@ -389,10 +389,14 @@ function _zech_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZechCache
         return _zech_naive_point_count_deg4_cuda(f, K, t)
     end
 
-    mp  = get_minpoly(q)
-    FT  = GF3Elem{q, mp}
+    FT = GF3Elem{q, get_minpoly(q)}
+    _zech_naive_point_count_cuda(poly_to_host(f)..., FT, q, qn, t)
+end
 
-    f_coeffs, f_exps, n_terms = poly_to_gpu(f)
+function _zech_naive_point_count_cuda(f_coeffs_cpu, f_exps_cpu, n_terms,
+                                      ::Type{FT}, q, qn, t::ZechCachedTable) where FT
+    ft = t.field_table
+    f_coeffs, f_exps = CuArray(f_coeffs_cpu), CuArray(f_exps_cpu)
 
     # Precomputed constants
     case3b_exp = (Int64(2) * Int64(3)^(q - 1)) % (qn - Int64(1))
@@ -403,8 +407,6 @@ function _zech_naive_point_count_cuda(f::MPolyRingElem, K::FqField, t::ZechCache
     max_blocks = Int32(65535)
 
     # ---- 0D: check f(1, 0, 0, 0) on CPU using GF3Elem ----
-    f_coeffs_cpu = Array(f_coeffs)
-    f_exps_cpu   = Array(f_exps)
     val_0d = _eval_poly_cpu(f_coeffs_cpu, f_exps_cpu, n_terms,
                              one(FT), zero(FT), zero(FT), zero(FT))
     count_0d = iszero(val_0d) ? 1 : 0

@@ -12,13 +12,17 @@ struct _BatchMethod{M,T}
     table::T
 end
 
-struct _BatchDegree{FT,C,Q}
+struct _BatchGeometry{FT}
     field::Type{FT}
     q::Int
     qn::Int64
+    layout::_BatchLayout
+end
+
+struct _BatchDegree{G,C,Q}
+    geometry::G
     cubic::C
     quartic::Q
-    layout::_BatchLayout
 end
 
 """
@@ -104,8 +108,7 @@ function _prepare_batch_degree(q, cubic, quartic, backend)
     wants_zech = cubic == :zech || cubic == :split
     wants_leader = cubic in (:ztrace, :split) || quartic == :deg4table ||
                    (quartic == :gcd && !wants_zech)
-    leader = wants_leader ? generate_zech_leader_table(q; backend) : nothing
-    zech = wants_zech ? _generate_zech_table(q, backend, leader) : nothing
+    leader, zech = _prepare_zech_tables(q, backend; wants_leader, wants_zech)
 
     cubic_method = if cubic == :split
         (_BatchMethod(Val(:ztrace), leader), _BatchMethod(Val(:zech), zech))
@@ -124,10 +127,19 @@ function _prepare_batch_degree(q, cubic, quartic, backend)
         nothing
     end
 
-    base_table = wants_leader ? leader : zech
-    qn = base_table.field_table.q
-    layout = _batch_layout(base_table.n_leaders, qn)
-    _BatchDegree(GF3Elem{q, get_minpoly(q)}, q, qn, cubic_method, quartic_method, layout)
+    _BatchDegree(_batch_geometry(q, wants_leader ? leader : zech), cubic_method, quartic_method)
+end
+
+function _prepare_zech_tables(q, backend; wants_leader, wants_zech)
+    leader = wants_leader ? generate_zech_leader_table(q; backend) : nothing
+    zech = wants_zech ? _generate_zech_table(q, backend, leader) : nothing
+    leader, zech
+end
+
+function _batch_geometry(q, table)
+    leader = _batch_leader(table)
+    qn = leader.field_table.q
+    _BatchGeometry(GF3Elem{q, get_minpoly(q)}, q, qn, _batch_layout(leader.n_leaders, qn))
 end
 
 function _batch_layout(leaders, qn)
@@ -143,29 +155,41 @@ function _batch_layout(leaders, qn)
     _BatchLayout(leaders, chunks, items, leader_groups, count_groups, max_surfaces)
 end
 
-struct _BatchSurface
+struct _PackedSurface
     coeffs::Vector{UInt32}
     exps::Vector{UInt32}
     n_terms::Int32
-    cubic::Bool
-    quadratic_in_w::Bool
 end
 
-function _prepare_batch_surface(f::MPolyRingElem)
+function _pack_projective_surface(f::MPolyRingElem)
     nvars(parent(f)) == 4 ||
         throw(ArgumentError("batch point counting requires four projective variables"))
     characteristic(base_ring(f)) == 3 ||
         throw(ArgumentError("surface coefficients must have characteristic 3"))
-    if !iszero(f)
-        d = total_degree(f)
-        d <= 4 && all(e -> sum(e) == d, exponents(f)) ||
-            throw(ArgumentError("surfaces must be homogeneous polynomials of degree at most four"))
-    end
 
-    coordinate = _cubic_coordinate(f)
-    g = coordinate > 1 ? _swap_var1(f, coordinate) : f
-    coeffs, exps, n_terms = try
-        poly_to_host(g)
+    coeffs = UInt32[]
+    exps = UInt32[]
+    degree = -1
+    has_w4 = false
+    for (c, e) in zip(coefficients(f), exponents(f))
+        coefficient = _lift_surface_coefficient(c)
+        iszero(coefficient) && continue
+        term_degree = sum(e)
+        term_degree <= 4 && (degree == -1 || term_degree == degree) ||
+            throw(ArgumentError("surfaces must be homogeneous polynomials of degree at most four"))
+        degree = term_degree
+        has_w4 |= e[1] == 4
+        push!(coeffs, coefficient)
+        push!(exps, _pack_exponents(e))
+    end
+    _PackedSurface(coeffs, exps, Int32(length(coeffs))), has_w4
+end
+
+_pack_projective_surface(f) = throw(ArgumentError("expected a multivariate polynomial, got $(typeof(f))"))
+
+function _lift_surface_coefficient(c)
+    try
+        UInt32(mod(lift(ZZ, c), 3))
     catch err
         if (err isa ErrorException && err.msg == "cannot lift") ||
            (err isa MethodError && err.f === lift)
@@ -173,11 +197,26 @@ function _prepare_batch_surface(f::MPolyRingElem)
         end
         rethrow()
     end
-    quadratic_in_w = any(e -> (e & 0xff) == 0x02, exps)
-    _BatchSurface(coeffs, exps, n_terms, !iszero(coordinate), quadratic_in_w)
 end
 
-_prepare_batch_surface(f) = throw(ArgumentError("expected a multivariate polynomial, got $(typeof(f))"))
+# The mixed API still looks for a coordinate permutation. Swapping two
+# exponent bytes preserves the lifted coefficients and avoids packing twice.
+function _prepare_batch_surface(f)
+    packed, has_w4 = _pack_projective_surface(f)
+    coordinate = has_w4 ? _cubic_coordinate(f) : 1
+    if coordinate > 1
+        shift = 8 * (coordinate - 1)
+        mask = UInt32(0xff) | (UInt32(0xff) << shift)
+        for i in eachindex(packed.exps)
+            e = packed.exps[i]
+            first_exponent = e & 0xff
+            other_exponent = (e >> shift) & 0xff
+            packed.exps[i] = (e & ~mask) | (first_exponent << shift) | other_exponent
+        end
+    end
+    quadratic_in_w = any(e -> (e & 0xff) == 0x02, packed.exps)
+    (; packed, cubic=!iszero(coordinate), quadratic_in_w)
+end
 
 """
     batch_point_count(surfaces, n::Integer, setup::PointCountBatch; backend, chunk_size=32)
@@ -198,8 +237,12 @@ end
 
 function batch_point_count(surfaces::Union{AbstractVector,Tuple}, K::FqField,
                            setup::PointCountBatch; kwargs...)
+    batch_point_count(surfaces, _counting_field_degree(K), setup; kwargs...)
+end
+
+function _counting_field_degree(K::FqField)
     characteristic(K) == 3 || throw(ArgumentError("the counting field must have characteristic 3"))
-    batch_point_count(surfaces, degree(K), setup; kwargs...)
+    degree(K)
 end
 
 """
@@ -226,12 +269,14 @@ function batch_point_counts(surfaces::Union{AbstractVector,Tuple}, degrees::Abst
     chunk_size > 0 || throw(ArgumentError("chunk_size must be positive"))
 
     isempty(surfaces) && return Matrix{Int64}(undef, 0, length(requested))
-    packed = Vector{_BatchSurface}(undef, length(surfaces))
+    packed = Vector{_PackedSurface}(undef, length(surfaces))
+    quadratic_in_w = falses(length(surfaces))
     cubic = Int[]
     quartic = Int[]
     for (i, polynomial) in enumerate(surfaces)
         f = _prepare_batch_surface(polynomial)
-        packed[i] = f
+        packed[i] = f.packed
+        quadratic_in_w[i] = f.quadratic_in_w
         push!(f.cubic ? cubic : quartic, i)
     end
 
@@ -239,29 +284,31 @@ function batch_point_counts(surfaces::Union{AbstractVector,Tuple}, degrees::Abst
     prepared = @view setup.prepared[first_index:(first_index + length(requested) - 1)]
     for data in prepared
         !isempty(cubic) && data.cubic === nothing &&
-            throw(ArgumentError("cubic surfaces are unsupported by this setup at extension degree $(data.q)"))
+            throw(ArgumentError("cubic surfaces are unsupported by this setup at extension degree $(data.geometry.q)"))
         !isempty(quartic) && data.quartic === nothing &&
-            throw(ArgumentError("quartic surfaces are unsupported by this setup at extension degree $(data.q)"))
+            throw(ArgumentError("quartic surfaces are unsupported by this setup at extension degree $(data.geometry.q)"))
     end
     result = Matrix{Int64}(undef, length(surfaces), length(requested))
     for (column, data) in enumerate(prepared)
-        _count_batch_degree!(view(result, :, column), packed, cubic, quartic, data, backend, chunk_size)
+        _count_batch_degree!(view(result, :, column), packed, cubic, quartic,
+                             quadratic_in_w, data, backend, chunk_size)
     end
     result
 end
 
-function _count_batch_degree!(dest, packed, cubic, quartic, data, backend, chunk_size)
+function _count_batch_degree!(dest, packed, cubic, quartic, quadratic_in_w, data, backend, chunk_size)
+    geometry = data.geometry
     if data.cubic isa Tuple
         trace, zech = data.cubic
-        depressed = filter(i -> !packed[i].quadratic_in_w, cubic)
-        other = filter(i -> packed[i].quadratic_in_w, cubic)
-        _count_batch_chunks!(dest, packed, depressed, trace, data, backend, chunk_size)
-        _count_batch_chunks!(dest, packed, other, zech, data, backend, chunk_size)
+        depressed = filter(i -> !quadratic_in_w[i], cubic)
+        other = filter(i -> quadratic_in_w[i], cubic)
+        _count_batch_chunks!(dest, packed, depressed, trace, geometry, backend, chunk_size)
+        _count_batch_chunks!(dest, packed, other, zech, geometry, backend, chunk_size)
     elseif !isempty(cubic)
-        _count_batch_chunks!(dest, packed, cubic, data.cubic, data, backend, chunk_size)
+        _count_batch_chunks!(dest, packed, cubic, data.cubic, geometry, backend, chunk_size)
     end
     if !isempty(quartic)
-        _count_batch_chunks!(dest, packed, quartic, data.quartic, data, backend, chunk_size)
+        _count_batch_chunks!(dest, packed, quartic, data.quartic, geometry, backend, chunk_size)
     end
     nothing
 end
@@ -276,7 +323,7 @@ _batch_method_data(::Val{:gcd}, t, q, qn) = (nothing, nothing, Int64(0))
 _batch_method_data(::Val{:table}, t, q, qn) = (t.table2d, t.cbrt_log, t.dim)
 
 function _count_batch_chunks!(dest, packed, indices, method::_BatchMethod,
-                              data::_BatchDegree, backend, chunk_size)
+                              data::_BatchGeometry, backend, chunk_size)
     isempty(indices) && return
     leader = _batch_leader(method.table)
     method_data = _batch_method_data(method.selector, method.table, data.q, data.qn)
