@@ -1,5 +1,5 @@
-# Each workgroup contributes to one surface. The first launch dimension is the
-# grid-stride enumeration within that surface; the second selects its column.
+# Workgroups apply the packed coefficients for one surface at a time.
+# The x and y monomial powers come from the same per-degree table.
 struct _BatchColumn{A}
     data::A
     surface::Int
@@ -19,7 +19,7 @@ end
 @inline _is_batch_cubic(::Val{M}) where M = M === :zech || M === :ztrace
 
 @kernel function ka_batch_y_coefficients!(y_coefficients, f_coeffs, f_exps, term_counts,
-                                          cubic::Val{C}, zech, leaders,
+                                          cubic::Val{C}, @Const(powers), zech, leaders,
                                           half_order, order, n_leaders) where C
     thread, surface = @index(Global, NTuple)
     stride = Int64(@ndrange()[1])
@@ -31,9 +31,9 @@ end
     while i <= n_leaders
         ky = @inbounds leaders[i]
         h = if C
-            _zech_cubic_y_coefficients(coeffs, exps, n_terms, ky, zech, half_order, order)
+            _zech_cubic_y_coefficients(coeffs, exps, n_terms, ky, zech, half_order, order, powers)
         else
-            _zech_quartic_y_coefficients(coeffs, exps, n_terms, ky, zech, half_order, order)
+            _zech_quartic_y_coefficients(coeffs, exps, n_terms, ky, zech, half_order, order, powers)
         end
         for j in 1:length(h)
             @inbounds y_coefficients[i, j, surface] = h[j]
@@ -43,7 +43,7 @@ end
 end
 
 @kernel function ka_batch_count_2d!(partials, f_coeffs, f_exps, term_counts,
-                                    method, method_data, zech, leaders, sizes,
+                                    method, method_data, @Const(powers), zech, leaders, sizes,
                                     half_order, order, q, qn, n_leaders)
     thread, surface = @index(Global, NTuple)
     stride = Int64(@ndrange()[1])
@@ -56,10 +56,10 @@ end
     while i <= n_leaders
         total += if _is_batch_cubic(method)
             _zech_cubic_leader_count(method, i, coeffs, exps, n_terms,
-                                     zech, method_data..., half_order, order, qn, leaders, sizes)
+                                     zech, method_data..., half_order, order, qn, leaders, sizes, powers)
         else
             _zech_quartic_leader_count(method, i, coeffs, exps, n_terms,
-                                       zech, method_data..., leaders, sizes, half_order, order, q, qn)
+                                       zech, method_data..., leaders, sizes, half_order, order, q, qn, powers)
         end
         i += stride
     end
@@ -72,7 +72,7 @@ end
 end
 
 @kernel function ka_batch_count_3d!(partials, y_coefficients,
-                                    method, method_data, zech, leaders, sizes, steps, reps,
+                                    method, method_data, @Const(powers), zech, leaders, sizes, steps, reps,
                                     half_order, order, q, qn, chunks, total_items)
     thread, surface = @index(Global, NTuple)
     stride = Int64(@ndrange()[1])
@@ -83,10 +83,10 @@ end
     while i <= total_items
         total += if _is_batch_cubic(method)
             _zech_cubic_chunk_count(method, i, rows, zech, leaders, sizes, steps, reps,
-                                    method_data..., half_order, order, qn, chunks)
+                                    method_data..., half_order, order, qn, chunks, powers)
         else
             _zech_quartic_chunk_count(method, i, rows, zech, method_data...,
-                                      leaders, sizes, steps, reps, half_order, order, q, qn, chunks)
+                                      leaders, sizes, steps, reps, half_order, order, q, qn, chunks, powers)
         end
         i += stride
     end

@@ -217,8 +217,6 @@ function _deg4table_naive_point_count_cuda(f::MPolyRingElem, K::FqField, dt::Deg
     if dt.q != q
         throw(ArgumentError("Deg4CachedTable q=$(dt.q) does not match field degree $q"))
     end
-    ft = dt.leader.field_table
-
     # This method requires a nonzero w^4 coefficient.
     es = exponents(f)
     cs = coefficients(f)
@@ -234,10 +232,14 @@ function _deg4table_naive_point_count_cuda(f::MPolyRingElem, K::FqField, dt::Deg
                              "use ztrace_naive_point_count for the cubic case"))
     end
 
-    mp = get_minpoly(q)
-    FT = GF3Elem{q, mp}
+    FT = GF3Elem{q, get_minpoly(q)}
+    _deg4table_naive_point_count_cuda(poly_to_host(f)..., FT, q, qn, dt)
+end
 
-    f_coeffs, f_exps, n_terms = poly_to_gpu(f)
+function _deg4table_naive_point_count_cuda(f_coeffs_cpu, f_exps_cpu, n_terms,
+                                           ::Type{FT}, q, qn, dt::Deg4CachedTable) where FT
+    ft = dt.leader.field_table
+    f_coeffs, f_exps = CuArray(f_coeffs_cpu), CuArray(f_exps_cpu)
     q_pow = qn
 
     counter = CUDA.zeros(Int64, 1)
@@ -245,8 +247,6 @@ function _deg4table_naive_point_count_cuda(f::MPolyRingElem, K::FqField, dt::Deg
     max_blocks = Int32(65535)
 
     # ---- 0D: f(1,0,0,0) on CPU ----
-    f_coeffs_cpu = Array(f_coeffs)
-    f_exps_cpu   = Array(f_exps)
     val_0d = _eval_poly_cpu(f_coeffs_cpu, f_exps_cpu, n_terms,
                              one(FT), zero(FT), zero(FT), zero(FT))
     count_0d = iszero(val_0d) ? 1 : 0

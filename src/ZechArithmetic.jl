@@ -112,6 +112,22 @@ end
     _zech_wrap_sum(a, b, order)
 end
 
+@inline function _zech_monomial_powers(k::Int32, order::Int32)
+    k2 = zech_mul(k, k, order)
+    (Int32(0), k, k2, zech_mul(k2, k, order), zech_mul(k2, k2, order))
+end
+
+@inline _zech_monomial_powers(::Nothing, k::Int32, order::Int32) =
+    _zech_monomial_powers(k, order)
+
+@inline function _zech_monomial_powers(table, k::Int32, order::Int32)
+    row = k + Int32(2)  # log -1 is the zero element
+    @inbounds (Int32(0), k, table[row, 1], table[row, 2], table[row, 3])
+end
+
+@inline _zech_monomial_power(powers, exponent::UInt32) =
+    @inbounds powers[min(exponent, UInt32(4)) + UInt32(1)]
+
 @inline function zech_inv(a::Int32, order::Int32)
     # a == ZECH_ZERO should not happen (inv of zero is undefined)
     return order - a

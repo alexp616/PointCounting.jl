@@ -11,6 +11,11 @@
 #                byte 0 (LSB) = ew, byte 1 = ex, byte 2 = ey, byte 3 = ez
 # ============================================================
 
+@inline function _pack_exponents(e)
+    ew, ex, ey, ez = UInt32.(e)
+    ew | (ex << 8) | (ey << 16) | (ez << 24)
+end
+
 function poly_to_host(f::MPolyRingElem)
     p  = Int(characteristic(base_ring(f)))
     cs = coefficients(f)
@@ -24,11 +29,8 @@ function poly_to_host(f::MPolyRingElem)
         cv = UInt32(lift(ZZ, c) % p)
         iszero(cv) && continue   # skip zero monomials
 
-        ew, ex, ey, ez = UInt32.(e)   # e is a vector [e_w, e_x, e_y, e_z]
-        packed_exp = ew | (ex << 8) | (ey << 16) | (ez << 24)
-
         push!(coeffs_v, cv)
-        push!(exps_v, packed_exp)
+        push!(exps_v, _pack_exponents(e))
     end
 
     n_terms = length(coeffs_v)

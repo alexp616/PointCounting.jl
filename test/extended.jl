@@ -10,6 +10,10 @@ const FIXTURES = load_point_count_fixtures()
 const FIXTURE_BY_ID = Dict(fixture["id"] => fixture for fixture in FIXTURES)
 const LARGE_GPU_COUNT_RAN = Ref(false)
 
+println("JULIA_VERSION=$(VERSION)")
+println("ACTIVE_PROJECT=$(realpath(Base.active_project()))")
+println("POINTCOUNTING_SOURCE=$(realpath(pathof(PointCounting)))")
+const LARGE_SUITE_STARTED_NS = time_ns()
 @testset "PointCounting opt-in large GPU validation" begin
     inventory = point_counting_backend_inventory()
     println("CUDA_STATUS=$(inventory.cuda_status)")
@@ -30,21 +34,16 @@ const LARGE_GPU_COUNT_RAN = Ref(false)
                 println("LARGE_GPU_BACKEND=$(backend_info.label) " *
                         "device=$(backend_info.device) q=$degree")
                 @testset "$(backend_info.label) q=$degree" begin
-                    table = PointCounting.generate_zech_leader_table(
-                        degree; backend=backend_info.backend)
-                    count = PointCounting.ztrace_naive_point_count(
-                        polynomial, K, table; backend=backend_info.backend)
+                    plan = prepare_cubic_plan(degree; backend=backend_info.backend)
+                    count = naive_point_count(polynomial, K, plan)
                     @test count isa Int64
                     @test count == expected
-                    if backend_info.label == "Metal"
-                        setup = prepare_point_count_batch(
-                            degree; backend=backend_info.backend, quartic=:none)
-                        @test batch_point_count((polynomial, 2 * polynomial), K, setup) ==
-                              Int64[expected, expected]
-                    end
+                    @test batch_point_count((polynomial, 2 * polynomial), K, plan) ==
+                          Int64[expected, expected]
                 end
             end
         end
     end
 end
 LARGE_GPU_COUNT_RAN[] && println("LARGE_GPU_STATUS=passed")
+println("TEST_SUITE_SECONDS=$(round((time_ns() - LARGE_SUITE_STARTED_NS) / 1e9; digits=3))")
