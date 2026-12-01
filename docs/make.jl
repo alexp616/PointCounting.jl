@@ -8,7 +8,10 @@ makedocs(;
     sitename="PointCounting.jl",
     modules=[PointCounting],
     checkdocs=:exports,
-    format=Documenter.HTML(; prettyurls=get(ENV, "CI", "false") == "true"),
+    format=Documenter.HTML(;
+        prettyurls=get(ENV, "CI", "false") == "true",
+        edit_link=:commit,
+    ),
     pages=[
         "Home" => "index.md",
         "Tutorial" => "tutorial.md",
