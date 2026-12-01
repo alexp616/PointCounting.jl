@@ -1,0 +1,242 @@
+# [Tutorial](@id tutorial)
+
+## [Install and count your first surface](@id first-count)
+
+In a Julia environment, install PointCounting from its repository. You need
+read access to the repository if it is private. Add Oscar to construct finite
+fields and polynomials, and KernelAbstractions to choose a backend explicitly.
+
+```julia
+using Pkg
+Pkg.add(url="https://github.com/alexp616/PointCounting.jl.git")
+Pkg.add(["Oscar", "KernelAbstractions"])
+```
+
+From a local checkout, use `Pkg.develop(path="/path/to/PointCounting.jl")` in
+place of the first `Pkg.add`.
+
+A projective point is a nonzero tuple `(w, x, y, z)` considered up to
+multiplying all four coordinates by the same nonzero field element. Julia's
+`GF(3^n)` constructs the field of size `3^n`, called the field of extension
+degree `n`. To count points on one surface over a bigger field, keep the
+polynomial fixed and change the counting field.
+
+Create an Oscar polynomial ring in four variables in the order `(w, x, y, z)`.
+Write a homogeneous polynomial of total degree at most four. Every nonzero
+term must have the same total degree, and its coefficient must be in or lift
+to the prime field `GF(3)`. In a typed plan, the exponent of the **first**
+variable determines the family. A cubic plan accepts powers of `w` up to three
+and also accepts the zero polynomial. A quartic plan requires a nonzero
+`w^4` coefficient. Both examples below have total degree four.
+
+The Oscar reference count runs on the CPU. With no field argument it counts
+over the coefficient field, so the first result is the count over `GF(3)`.
+
+```@example cpu
+using PointCounting
+using Oscar: GF, coeff, polynomial_ring
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3        # cubic in w
+g = w^4 - x^4            # quartic in w
+
+oscar_naive_point_count(f)  # 40
+```
+
+## Choose a backend
+
+With `backend` omitted, the scalar entry points and typed plan constructors
+try functional CUDA first, then functional Metal if the package extension is
+loaded, then the KernelAbstractions CPU backend. These defaults and the
+automatic method selectors encode the library's current policy. Preparation
+cost and throughput depend on the device, extension degree, and workload.
+
+### Metal on Apple Silicon
+
+Run `Pkg.add("Metal")` in your environment and import it alongside
+PointCounting to load the optional extension. If Metal is functional and CUDA
+is unavailable, the call with no `backend` uses Metal. Assign the backend
+explicitly for the prepared examples below.
+
+```julia
+using PointCounting
+import Metal
+import KernelAbstractions
+
+backend = Metal.MetalBackend()
+@assert KernelAbstractions.functional(backend)
+@assert naive_point_count(f, GF(9)) == 334          # automatic
+@assert naive_point_count(f, GF(9); backend) == 334 # explicit Metal
+```
+
+### CUDA on an NVIDIA host
+
+Install CUDA.jl in the environment with `Pkg.add("CUDA")` so you can import it
+directly. A functional CUDA setup also needs a supported NVIDIA device and
+driver. CUDA is the first choice for the automatic call.
+
+```julia
+using PointCounting
+import CUDA
+
+@assert CUDA.functional()
+backend = CUDA.CUDABackend()
+@assert naive_point_count(f, GF(9)) == 334          # automatic CUDA
+@assert naive_point_count(f, GF(9); backend) == 334 # explicit CUDA
+```
+
+The prepared examples were exercised on a Metal device. CUDA launch argument
+conversion and CUDA-targeted Julia IR inference have been checked for both
+families. Those checks leave CUDA device execution and PTX generation
+unverified.
+
+### CPU
+
+Use `CPU()` explicitly to count on the host even when a GPU is available.
+Prepared scalar calls can also use CPU plans. Both typed batch functions
+require functional Metal or CUDA, and the legacy mixed batch requires
+functional Metal.
+
+```@example cpu
+using KernelAbstractions: CPU
+
+cpu = CPU()
+@assert naive_point_count(f, GF(9); backend=cpu) == 334
+@assert naive_point_count(w^4 + x^4 + y^4 + z^4, GF(3); backend=cpu) == 16
+
+cpu_plan = prepare_cubic_plan(1:2; backend=cpu)
+cpu_surfaces = [f, x^4]
+[naive_point_count(h, n, cpu_plan) for h in cpu_surfaces, n in 1:2]
+```
+
+The comprehension makes a matrix with one row per surface and one column
+per degree. For a small CPU reference calculation, the same approach works
+with `oscar_naive_point_count(h, GF(3^n))`. See the
+[API backend and method limits](@ref scalar-methods) before running larger
+degrees.
+
+## Setup for the four prepared examples
+
+Use `f`, `g`, and the coordinates from [the first example](@ref first-count).
+Choose the Metal or CUDA `backend` above and prepare both plans once. In
+`prepare_cubic_plan(2)`, the integer is an exact degree. A range such as
+`1:3` prepares every degree in the range.
+
+```julia
+cubic_plan = prepare_cubic_plan(1:3; backend)
+quartic_plan = prepare_quartic_plan(1:3; backend)
+cubics = [f, x^4]
+quartics = [g, w^4]
+```
+
+### 1. One surface at an exact extension degree
+
+Pass an integer to the prepared scalar call. Each result is one projective
+count over the field of size `3^n`. A field such as `GF(9)` can also stand for
+degree `2`.
+
+```julia
+@assert naive_point_count(f, 2, cubic_plan) == 334
+@assert naive_point_count(g, 2, quartic_plan) == 334
+```
+
+### 2. One surface across consecutive degrees
+
+Loop over scalar calls, sharing the plan. The result for each surface is a
+vector in degree order.
+
+```julia
+cubic_sequence = [naive_point_count(f, n, cubic_plan) for n in 1:3]
+quartic_sequence = [naive_point_count(g, n, quartic_plan) for n in 1:3]
+@assert cubic_sequence == [40, 334, 2944]
+@assert quartic_sequence == [22, 334, 1486]
+```
+
+### 3. A batch at an exact extension degree
+
+[`batch_point_count`](@ref) returns a `Vector{Int64}`. Position `i` contains
+the count of surface `i`. Here `x^4` and `w^4` each define a projective plane
+with 91 points over `GF(9)`.
+
+```julia
+@assert batch_point_count(cubics, 2, cubic_plan) == [334, 91]
+@assert batch_point_count(quartics, 2, quartic_plan) == [334, 91]
+```
+
+### 4. A batch across consecutive degrees
+
+[`batch_point_counts`](@ref) returns a `Matrix{Int64}`. Rows follow the
+surface order and columns follow the requested degree order. An integer
+argument `n` to this plural function means degrees `1:n`.
+
+```julia
+cubic_counts = batch_point_counts(cubics, 2:3, cubic_plan)
+quartic_counts = batch_point_counts(quartics, 3, quartic_plan)
+@assert cubic_counts == [334 2944; 91 757]
+@assert quartic_counts == [22 334 1486; 13 91 757]
+@assert quartic_counts == batch_point_counts(quartics, 1:3, quartic_plan)
+```
+
+## Mixed inputs and repeated work
+
+Typed plans keep the supplied coordinate order. Split a mixed input by its
+`w^4` coefficient, use a separate plan for each group, and fill the original
+rows to preserve order and repeated surfaces. The standalone scalar dispatcher
+can also permute coordinates to reach a cubic method. Its choice can differ
+from the family of a typed plan for the same polynomial.
+
+```julia
+surfaces = [g, f, x^4, g]
+has_w4 = [!iszero(coeff(h, [4, 0, 0, 0])) for h in surfaces]
+cubic_rows = findall(!, has_w4)
+quartic_rows = findall(identity, has_w4)
+counts = Matrix{Int64}(undef, length(surfaces), 3)
+counts[cubic_rows, :] = batch_point_counts(surfaces[cubic_rows], 3, cubic_plan)
+counts[quartic_rows, :] = batch_point_counts(surfaces[quartic_rows], 3, quartic_plan)
+@assert counts == [22 334 1486; 40 334 2944; 13 91 757; 22 334 1486]
+```
+
+To count the same block in separate calls, pack it once with
+[`pack_point_count_surfaces`](@ref). A raw vector or tuple is already
+packed once within each `batch_point_counts` call, even for several degrees.
+Reuse plans across blocks on the same backend and CUDA device.
+
+```julia
+packed = pack_point_count_surfaces(quartics, quartic_plan)
+@assert batch_point_count(packed, 2, quartic_plan) == [334, 91]
+@assert batch_point_counts(packed, 3, quartic_plan) == quartic_counts
+```
+
+### Stream quartic blocks on CUDA
+
+When the input or output is too large for memory, pass an iterator of
+`(surface_id, polynomial)` pairs. Use IDs without tabs or newlines.
+`block_size` limits host input and output held at once. The separate
+`chunk_size` batch keyword limits the number of surfaces per device launch.
+The output has an ID column followed by counts for degrees `1:n`.
+
+```julia
+using PointCounting
+import CUDA
+
+function write_quartic_counts(io, records, n; block_size, backend=CUDA.CUDABackend())
+    plan = prepare_quartic_plan(1:n; backend)
+    for block in Iterators.partition(records, block_size)
+        counts = batch_point_counts([h for (_, h) in block], n, plan)
+        for (row, (id, _)) in enumerate(block)
+            println(io, id, '\t', join(view(counts, row, :), '\t'))
+        end
+        flush(io)
+    end
+end
+
+@assert CUDA.functional()
+open("quartic_counts.tsv", "w") do io
+    # Use g and w from the surface setup above.
+    records = (("surface-$id", h) for (id, h) in ((17, g), (4, w^4), (29, g)))
+    write_quartic_counts(io, records, 2; block_size=2)
+end
+```
+
+See the [API reference](@ref api) for options and the
+[algorithm guide](@ref algorithms) for the cost of each preparation.

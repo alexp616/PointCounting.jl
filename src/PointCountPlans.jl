@@ -148,6 +148,7 @@ end
 
 """
     PackedPointCountSurfaces
+    PackedPointCountSurfaces(surfaces, plan)
 
 A batch packed and validated by [`pack_point_count_surfaces`](@ref).
 The packed data can be used across degrees and plans of the same family.

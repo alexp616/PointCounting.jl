@@ -17,6 +17,18 @@
 # exact generic fallback tables are retained here for reuse.
 # ============================================================
 
+"""
+    PointCountTable
+    PointCountTable(n::Int, cubic, quartic[, backend])
+
+Scalar counting tables for the extension degree `n`. Construct them with
+[`generate_tables`](@ref), or supply the method-specific tables explicitly.
+The cubic slot accepts a Zech leader or cached Zech table. The quartic slot
+accepts a degree-four lookup or cached Zech table. Either slot may be `nothing`
+when unused by the selected method. The three-argument constructor infers the
+backend from the quartic table, then the cubic table, then the default backend.
+Both tables must match the counting degree and backend.
+"""
 struct PointCountTable{C<:Union{Nothing, ZechLeaderTable, ZechCachedTable},
                        Q<:Union{Nothing, Deg4CachedTable, ZechCachedTable},
                        B<:KernelAbstractions.Backend}
@@ -44,6 +56,16 @@ function _metal_generic_quartic_method(q::Int, cubic::Symbol)
     q <= MAX_Q ? :gcd : :generic
 end
 
+"""
+    generate_tables(n::Int; cubic=:ztrace, quartic=:deg4table, backend)
+
+Build a [`PointCountTable`](@ref) for scalar counts over `F_(3^n)`.
+Pass matching method selectors to [`naive_point_count`](@ref) when overriding
+the defaults. `cubic` accepts `:ztrace`, `:zech`, or `:generic`. `quartic`
+accepts `:deg4table`, `:gcd`, or `:generic`. Above degree 9 the `:deg4table`
+choice leaves the quartic slot empty. Zech case tables support degrees 1–11.
+On Metal, `:generic` prepares the data for the exact Zech-based fallback.
+"""
 function generate_tables(q::Int; cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
                          backend=_default_backend())
     _validate_point_count_degree(q)
@@ -143,6 +165,16 @@ can_use_cubic(f::MPolyRingElem) = !iszero(_cubic_coordinate(f))
 # coefficients, swapping a coordinate into w when that reaches the
 # cubic path.
 # ------------------------------------------------------------
+"""
+    naive_point_count(f, K::FqField, t::PointCountTable;
+                      cubic=:ztrace, quartic=:deg4table, backend=t.backend)
+
+Count projective zeros of `f` over the characteristic-three field `K` using
+reusable scalar tables for `degree(K)`. A coordinate without a pure fourth
+power is moved into the first slot for cubic counting when one is available.
+Otherwise `quartic` selects the method. The tables must support the chosen
+method and backend.
+"""
 function naive_point_count(f::MPolyRingElem, K::FqField, t::PointCountTable;
                            cubic::Symbol = :ztrace, quartic::Symbol = :deg4table,
                            backend=t.backend)
@@ -257,6 +289,15 @@ end
 _generate_dispatch_tables(f::MPolyRingElem, q::Int; cubic::Symbol, quartic::Symbol, backend) =
     last(_prepare_point_count(f, q; cubic=cubic, quartic=quartic, backend=backend))
 
+"""
+    naive_point_count(f, K::FqField; cubic=:ztrace, quartic=:gcd, backend)
+    naive_point_count(f; cubic=:ztrace, quartic=:gcd, backend)
+
+Count projective zeros of a homogeneous polynomial `f` in four variables
+with coefficients that lift to the prime field of characteristic three.
+The counting field defaults to `base_ring(f)`. This overload builds data for
+the selected method on demand and uses the default backend when omitted.
+"""
 function naive_point_count(f::MPolyRingElem, K::FqField;
                            cubic::Symbol = :ztrace,
                            quartic::Symbol = DEFAULT_CONVENIENCE_QUARTIC,
