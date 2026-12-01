@@ -11,7 +11,7 @@
 #                byte 0 (LSB) = ew, byte 1 = ex, byte 2 = ey, byte 3 = ez
 # ============================================================
 
-function poly_to_gpu(f::MPolyRingElem)
+function poly_to_host(f::MPolyRingElem)
     p  = Int(characteristic(base_ring(f)))
     cs = coefficients(f)
     es = exponents(f)
@@ -32,7 +32,12 @@ function poly_to_gpu(f::MPolyRingElem)
     end
 
     n_terms = length(coeffs_v)
-    return (CuArray(coeffs_v), CuArray(exps_v), Int32(n_terms))
+    return (coeffs_v, exps_v, Int32(n_terms))
+end
+
+function poly_to_gpu(f::MPolyRingElem)
+    coeffs, exps, n_terms = poly_to_host(f)
+    return (CuArray(coeffs), CuArray(exps), n_terms)
 end
 
 # ============================================================
@@ -88,24 +93,8 @@ function npc_kernel_3d(counter,
 
     i = Int64(tid)
     while i <= total_pairs
-        # Map linear index i to (x0, y0) pair (0-based)
-        x_idx = (i - 1) % q
-        y_idx = (i - 1) ÷ q
-
-        x0 = index_to_gf3elem(Int64(x_idx), FT)
-        y0 = index_to_gf3elem(Int64(y_idx), FT)
-
-        # Build univariate polynomial g(w) = f(w, x0, y0, 1)
-        g = _build_g(f_coeffs, f_exps, n_terms, x0, y0)
-
-        nroots = if poly_iszero(g)
-            Int32(q)   # g = 0 means every w is a root
-        else
-            g_monic = poly_make_monic(g)
-            Int32(count_roots(g_monic, Int(_N)))
-        end
-
-        CUDA.@atomic counter[] += nroots
+        CUDA.@atomic counter[] += _generic_3d_fiber_count(
+            i, f_coeffs, f_exps, n_terms, q, FT)
 
         i += stride
     end
@@ -128,19 +117,8 @@ function npc_kernel_2d(counter,
 
     i = Int64(tid)
     while i <= total_pairs
-        w_idx = (i - 1) % q
-        x_idx = (i - 1) ÷ q
-
-        w0 = index_to_gf3elem(Int64(w_idx), FT)
-        x0 = index_to_gf3elem(Int64(x_idx), FT)
-        y0 = one(FT)
-        z0 = zero(FT)
-
-        val = _eval_poly(f_coeffs, f_exps, n_terms, w0, x0, y0, z0)
-
-        if iszero(val)
-            CUDA.@atomic counter[] += Int32(1)
-        end
+        CUDA.@atomic counter[] += _generic_2d_boundary_count(
+            i, f_coeffs, f_exps, n_terms, FT)
 
         i += stride
     end
@@ -160,16 +138,8 @@ function npc_kernel_1d(counter,
 
     i = Int64(tid)
     while i <= total_elems
-        w0 = index_to_gf3elem(i - 1, FT)
-        x0 = one(FT)
-        y0 = zero(FT)
-        z0 = zero(FT)
-
-        val = _eval_poly(f_coeffs, f_exps, n_terms, w0, x0, y0, z0)
-
-        if iszero(val)
-            CUDA.@atomic counter[] += Int32(1)
-        end
+        CUDA.@atomic counter[] += _generic_1d_boundary_count(
+            i, f_coeffs, f_exps, n_terms, FT)
 
         i += stride
     end
@@ -223,7 +193,7 @@ end
 # Host function
 # ============================================================
 
-function gpu_naive_point_count(f::MPolyRingElem, K::FqField)
+function _gpu_naive_point_count_cuda(f::MPolyRingElem, K::FqField)
     p = Int(characteristic(K))
     @assert p == 3 "Only characteristic 3 is currently supported"
 
@@ -265,11 +235,11 @@ function gpu_naive_point_count(f::MPolyRingElem, K::FqField)
 
     CUDA.synchronize()
 
-    total = Int(Array(counter)[1]) + count_0d
+    total = Base.checked_add(Int64(Array(counter)[1]), Int64(count_0d))
     return total
 end
 
-function gpu_naive_point_count(f::MPolyRingElem)
+function _gpu_naive_point_count_cuda_default_ring(f::MPolyRingElem)
     gpu_naive_point_count(f, base_ring(f))
 end
 

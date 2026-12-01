@@ -1,58 +1,58 @@
-using Combinatorics
-
-function allmonomialcombos(vars, deg)
-  repeated_vars = repeat(vars, deg)
-  multiset_combinations(repeated_vars, deg)
+const TEST_ON_APPLE_SILICON = Sys.isapple() && Sys.ARCH == :aarch64
+if TEST_ON_APPLE_SILICON
+    import Metal
 end
 
-function random_k3(p)
-    nVars = 4
-    _, vars = polynomial_ring(GF(p), nVars)
-    
-    var_combos = collect(allmonomialcombos(vars,4))
-    nMons = length(var_combos)
+using PointCountingFastGatePrecompile: PointCountingFastGatePrecompile,
+    MIXED_SELECTOR_PAIRS, load_point_count_fixtures, field_for_fixture, fixture_polynomial
 
-    coefs = rand(0:p - 1,nMons)
-
-    res = zero(vars[1])
-    for i in 1:nMons
-        res = res + coefs[i] * prod(var_combos[i])
-    end
-
-    res
+function begin_test_phase(label)
+    println("TEST_PHASE_START=$label")
+    flush(stdout)
+    time_ns()
 end
 
-# Random K3 surface with w^4 coefficient = 0
-function random_k3_no_w4(p)
-    nVars = 4
-    _, vars = polynomial_ring(GF(p), nVars)
+function end_test_phase(label, started)
+    seconds = (time_ns() - started) / 1e9
+    println("TEST_PHASE_SECONDS=$label,$(round(seconds; digits=3))")
+    flush(stdout)
+    seconds
+end
 
-    var_combos = collect(allmonomialcombos(vars, 4))
-    nMons = length(var_combos)
+function point_counting_backend_inventory()
+    KA = PointCounting.KernelAbstractions
+    backends = Any[]
 
-    coefs = rand(0:p - 1, nMons)
-
-    res = zero(vars[1])
-    for i in 1:nMons
-        mon = prod(var_combos[i])
-        # Skip the w^4 monomial (vars[1]^4)
-        if mon == vars[1]^4
-            continue
+    cuda_status = try
+        if CUDA.functional()
+            cuda_backend = CUDA.CUDABackend()
+            push!(backends, (label="CUDA", backend=cuda_backend,
+                             device=string(CUDA.device())))
+            "functional; device=$(CUDA.device())"
+        else
+            "unavailable; CUDA.functional() returned false on this host"
         end
-        res = res + coefs[i] * mon
+    catch err
+        "unavailable; $(sprint(showerror, err))"
     end
 
-    res
-end
-
-# Random K3 surface with a guaranteed-nonzero w^4 coefficient, so the
-# degree-4 (Frobenius+GCD) path is exercised.
-function random_k3_with_w4(p)
-    _, vars = polynomial_ring(GF(p), 4)
-    w = vars[1]
-    f = random_k3(p)
-    if iszero(coeff(f, [4, 0, 0, 0]))
-        f = f + w^4
+    metal_extension = Base.get_extension(PointCounting, :PointCountingMetalExt)
+    metal_module = metal_extension === nothing ? nothing :
+                   getfield(metal_extension, :Metal)
+    metal_backend = PointCounting._metal_backend()
+    metal_status = if metal_backend !== nothing && KA.functional(metal_backend)
+        device = string(getfield(metal_module, :device)())
+        push!(backends, (label="Metal", backend=metal_backend, device=device))
+        "functional; device=$device"
+    elseif metal_module === nothing
+        "unavailable; optional Metal extension was not activated"
+    else
+        "unavailable; Metal backend is not functional on this host"
     end
-    f
+
+    if TEST_ON_APPLE_SILICON && !any(info -> info.label == "Metal", backends)
+        error("Metal is required on this Apple Silicon validation host: $metal_status")
+    end
+
+    (backends=backends, cuda_status=cuda_status, metal_status=metal_status)
 end

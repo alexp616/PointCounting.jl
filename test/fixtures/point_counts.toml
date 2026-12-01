@@ -1,0 +1,116 @@
+schema_version = 1
+term_order = "[coefficient, w_exponent, x_exponent, y_exponent, z_exponent]"
+corpus_path = "test/sampled_surfaces_h1_pointcounts.txt"
+corpus_commit = "e94e0994daf4b63bd371ffade20df2a6cdc6900a"
+corpus_sha256 = "124f92e2a872ec2f5ae1b3b99fde53b74678ac5f40ffb34b5bb09d7de3329ad2"
+
+[[fixtures]]
+id = "derham-cubic-row17-q2"
+characteristic = 3
+extension_degree = 2
+expected_count = 98
+surface_class = "cubic-dispatch"
+source_row = 17
+source_value_index = 2
+source_commit = "e94e0994daf4b63bd371ffade20df2a6cdc6900a"
+independent_validation_status = "copied from the historical DeRham.jl result corpus"
+terms = [
+    [1, 3, 1, 0, 0],
+    [1, 3, 0, 1, 0],
+    [1, 2, 1, 0, 1],
+    [1, 1, 1, 0, 2],
+    [1, 1, 0, 2, 1],
+    [1, 1, 0, 1, 2],
+    [1, 1, 0, 0, 3],
+    [1, 0, 4, 0, 0],
+    [1, 0, 3, 1, 0],
+    [1, 0, 3, 0, 1],
+    [1, 0, 2, 2, 0],
+    [1, 0, 2, 0, 2],
+    [2, 0, 1, 3, 0],
+    [2, 0, 1, 2, 1],
+    [1, 0, 1, 1, 2],
+    [1, 0, 0, 4, 0],
+    [2, 0, 0, 3, 1],
+    [1, 0, 0, 2, 2],
+    [1, 0, 0, 1, 3],
+    [2, 0, 0, 0, 4],
+]
+
+[[fixtures]]
+id = "derham-quartic-row3-q2"
+characteristic = 3
+extension_degree = 2
+expected_count = 83
+surface_class = "irreducible-quartic-dispatch"
+source_row = 3
+source_value_index = 2
+source_commit = "e94e0994daf4b63bd371ffade20df2a6cdc6900a"
+independent_validation_status = "copied from the historical DeRham.jl result corpus"
+terms = [
+    [1, 4, 0, 0, 0],
+    [1, 2, 1, 1, 0],
+    [1, 2, 0, 1, 1],
+    [1, 1, 2, 0, 1],
+    [1, 1, 1, 0, 2],
+    [1, 1, 0, 3, 0],
+    [1, 1, 0, 2, 1],
+    [2, 1, 0, 1, 2],
+    [2, 1, 0, 0, 3],
+    [2, 0, 4, 0, 0],
+    [1, 0, 3, 1, 0],
+    [2, 0, 2, 2, 0],
+    [1, 0, 1, 3, 0],
+    [1, 0, 1, 2, 1],
+    [1, 0, 1, 1, 2],
+    [1, 0, 1, 0, 3],
+    [2, 0, 0, 4, 0],
+    [1, 0, 0, 3, 1],
+    [2, 0, 0, 2, 2],
+    [1, 0, 0, 0, 4],
+]
+
+[[fixtures]]
+id = "analytic-plane-x4-q2"
+characteristic = 3
+extension_degree = 2
+expected_count = 91
+surface_class = "coordinate-plane-with-multiplicity-four"
+independent_validation_status = "analytic: a coordinate plane P^2 over GF(3^2) has Q^2 + Q + 1 points"
+terms = [[1, 0, 4, 0, 0]]
+
+[[fixtures]]
+id = "analytic-plane-w4-q2"
+characteristic = 3
+extension_degree = 2
+expected_count = 91
+surface_class = "coordinate-plane-after-variable-swap"
+independent_validation_status = "analytic: a coordinate plane P^2 over GF(3^2) has Q^2 + Q + 1 points"
+terms = [[1, 4, 0, 0, 0]]
+
+[[fixtures]]
+id = "analytic-union-planes-q2"
+characteristic = 3
+extension_degree = 2
+expected_count = 172
+surface_class = "union-of-two-coordinate-planes"
+independent_validation_status = "analytic: 2(Q^2 + Q + 1) - (Q + 1) points for two planes meeting in P^1"
+terms = [[1, 3, 0, 0, 1]]
+
+[[fixtures]]
+id = "analytic-plane-x4-q10"
+characteristic = 3
+extension_degree = 10
+expected_count = 3486843451
+surface_class = "coordinate-plane-width-boundary"
+independent_validation_status = "analytic: a coordinate plane P^2 over GF(3^10) has Q^2 + Q + 1 points"
+terms = [[1, 0, 4, 0, 0]]
+
+[[fixtures]]
+id = "analytic-plane-x4-q11"
+characteristic = 3
+extension_degree = 11
+expected_count = 31381236757
+surface_class = "coordinate-plane-width-boundary"
+independent_validation_status = "analytic: a coordinate plane P^2 over GF(3^11) has Q^2 + Q + 1 points"
+terms = [[1, 0, 4, 0, 0]]
