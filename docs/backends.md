@@ -112,3 +112,61 @@ them with stored DeRham-derived counts and analytic expectations. It does not
 run a CPU point-count oracle. See
 [`benchmarks/README.md`](../benchmarks/README.md) for the matched-input Metal
 benchmark workflow and recorded results.
+
+## Prepared Metal batches
+
+Load `Metal` before setup. `prepare_point_count_batch` prepares the field,
+method tables, and launch sizes for one extension degree or a consecutive
+range. Reuse the setup for as many lists of surfaces as needed.
+
+```julia
+using PointCounting, Metal, Oscar
+
+backend = Metal.MetalBackend()
+_, (w, x, y, z) = polynomial_ring(GF(3), 4)
+f = w^3*x + w*y^2*z + x^4 + y^4 + z^4
+g = w^4 + 2*x^4 + y^4 + z^4 + w*x*y*z
+
+exact = prepare_point_count_batch(8; backend, quartic=:none)
+counts = batch_point_count([f, 2*f], 8, exact)
+
+surfaces = [f, g, f]
+range_setup = prepare_point_count_batch(1:3; backend)
+by_degree = batch_point_counts(surfaces, 1:3, range_setup)
+same_counts = batch_point_counts(surfaces, 3, range_setup)  # degrees 1, 2, and 3
+```
+
+`batch_point_count` returns a `Vector{Int64}` for exactly the specified degree.
+It also accepts a characteristic-three Oscar field in place of the degree.
+`batch_point_counts` returns a `Matrix{Int64}` with rows in surface order and
+columns in degree order. The counts at each degree are independent. Both
+functions preserve repeated surfaces and accept an empty vector or tuple.
+Each surface must be a homogeneous polynomial of degree at most four in four
+variables with coefficients that lift to F₃. The zero polynomial is accepted.
+The setup must cover every requested degree and surface family.
+
+Setup accepts `cubic=:ztrace`, `:zech`, or `:none` and
+`quartic=:deg4table`, `:gcd`, or `:none`. With the default `:auto`, the
+cubic path uses ztrace at degrees 8 and 10 based on the measured mixed batches.
+Zech remains an override for degree-8 inputs similar to the seeded generic
+shape, where it had higher measured throughput. At degree 11 the default uses
+ztrace when the coefficient of `w^2` is identically zero after the usual
+coordinate permutation and Zech otherwise. The degree-11 rule is based on
+representative shapes and can be overridden at setup. At the other degrees
+ztrace is the supported conservative choice. The automatic quartic path uses
+the degree-four table through degree 9 and Frobenius/GCD at degrees 10 and 11.
+At degrees 12 and 13 the automatic setup covers cubic surfaces. Zech and GCD
+overrides are capped at degree 11, the degree-four table at degree 9, and
+ztrace at degree 13. Use `quartic=:none` for cubic-only workloads or
+`quartic=:gcd` to avoid building the quadratic-size table at supported
+degrees. The quartic lookup payload alone is about 43 MB at degree 8 and
+387 MB at degree 9.
+
+The batch entry points require a functional Metal backend. They group surfaces
+by counting method at each degree and launch workgroups with a surface
+dimension. Each chunk reduces partials on the device and returns one count
+per surface. `chunk_size` defaults to 32 and caps the number of surfaces in
+one launch, subject to a per-degree scratch memory bound. Tables are shared
+across methods where possible and reused across calls. See
+[`benchmarks/README.md`](../benchmarks/README.md#prepared-metal-batches) for the
+matched workload, chunk sizes, and setup timing procedure.

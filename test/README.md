@@ -53,6 +53,10 @@ skip is not a Metal correctness pass. The routine gate contains no CPU point
 count oracle, random surface generation, large quartic-table build, or fixture
 regeneration.
 
+On Metal the same gate checks prepared batches against the stored counts
+and analytic fixtures, with additional scalar Metal comparisons. It covers
+reused setups, method overrides, degree ranges and chunk boundaries.
+
 Run the opt-in large GPU width validation separately after the project is
 instantiated:
 
@@ -63,4 +67,5 @@ julia --project=test test/extended.jl
 That command counts analytic coordinate-plane fixtures at extension degrees
 10 and 11 on each functional GPU backend. The tests compare against the
 closed-form projective-plane counts recorded in
-[`fixtures/point_counts.toml`](fixtures/point_counts.toml).
+[`fixtures/point_counts.toml`](fixtures/point_counts.toml). Metal also checks
+the prepared batch counts for those degrees.

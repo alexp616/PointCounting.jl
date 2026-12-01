@@ -121,3 +121,35 @@ At q10 the counts exceed `typemax(Int32)`; at q11 they exceed
 `typemax(UInt32)` and remain within `Int64`. The routine correctness suite uses
 independently sourced stored fixtures and analytic expectations. It does not
 run a CPU point-count oracle or regenerate fixtures.
+
+## Prepared Metal batches
+
+Run the synchronized scalar-versus-batch comparison in the locked test
+environment.
+
+```sh
+julia --startup-file=no --project=test benchmarks/metal_batch.jl
+```
+
+Pass any of `2 8 10 11` as positional arguments to select degrees. The script
+reports the exact source, script, environment and device, and emits CSV
+records with separate `SETUP` and `COUNT` rows. Setup includes table
+construction and transfer. The first setup may include compilation. Each
+count sample starts and finishes with a Metal synchronization. Scalar samples
+time the complete ordered list through the prepared scalar dispatcher, using
+the same method tables as the batch. Batch samples include polynomial packing,
+launch, device reduction and result transfer. Samples report elapsed seconds,
+seconds per surface, and surfaces per second after warmup and equality checks.
+The degree-8 `scalar_with_setup` rows repeat the one-shot scalar convenience
+call with setup included.
+
+Degree 8 reuses the matched seeded and structured quartics and the matched
+seeded and depressed cubics. It measures singletons and alternating inputs up
+to 32 surfaces, including different chunk sizes at a fixed batch length.
+The paired cubic cases alternate the order of the two prepared methods to
+measure selector performance across mixed and single-shape batches.
+Degree 2 measures 64 interleaved cubic and quartic inputs, degree 10 compares
+the cubic methods on singletons and small batches, and degree 11 checks
+matched singletons and pairs with held-out shapes. Use the measurements as
+a guide for these inputs and device. Setup cost and the choice of methods for
+other polynomials can differ.

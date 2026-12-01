@@ -23,7 +23,10 @@ include("KernelComputation.jl")
 include("KernelAbstractionsKernels.jl")
 include("KernelAbstractionsDispatch.jl")
 include("PointCount.jl")
+include("KernelAbstractionsBatch.jl")
+include("BatchPointCount.jl")
 
 export naive_point_count, oscar_naive_point_count, generate_tables, PointCountTable
+export prepare_point_count_batch, batch_point_count, batch_point_counts, PointCountBatch
 
 end

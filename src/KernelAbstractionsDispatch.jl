@@ -192,6 +192,42 @@ end
 # ------------------------------------------------------------
 # Zech cubic, trace cubic and both degree-four algorithms.
 # ------------------------------------------------------------
+# The first two projective strata are small host calculations in both paths.
+function _zech_cubic_boundary_count(host_coeffs, host_exps, n_terms, ::Type{FT},
+                                    q, qn, t::ZechCachedTable) where FT
+    val_0d = _eval_poly_cpu(host_coeffs, host_exps, n_terms,
+                            one(FT), zero(FT), zero(FT), zero(FT))
+    count_0d = iszero(val_0d) ? Int64(1) : Int64(0)
+    euler_exp = (qn - 1) ÷ 2
+    g0, g1, g2, g3 = _build_g_1d_cached(host_coeffs, host_exps, n_terms, FT)
+    count_1d = if !iszero(g3)
+        inv_g3 = inv(g3)
+        _count_roots_1d_table(g2 * inv_g3, g1 * inv_g3, g0 * inv_g3,
+                              euler_exp, Int32(q - 1), t.case1_cpu, t.case3b_cpu)
+    elseif !iszero(g2)
+        inv_g2 = inv(g2)
+        disc = (g1 * inv_g2)^2 - g0 * inv_g2
+        iszero(disc) ? 1 : isone(_pow_positive(disc, euler_exp)) ? 2 : 0
+    elseif !iszero(g1)
+        1
+    elseif !iszero(g0)
+        0
+    else
+        Int(qn)
+    end
+    _checked_count_add(count_0d, count_1d)
+end
+
+function _zech_boundary_count(host_coeffs, host_exps, n_terms, ::Type{FT}, q, qn) where FT
+    val_0d = _eval_poly_cpu(host_coeffs, host_exps, n_terms,
+                            one(FT), zero(FT), zero(FT), zero(FT))
+    count_0d = iszero(val_0d) ? Int64(1) : Int64(0)
+    g0, g1, g2, g3, g4 = _build_g_1d_deg4(host_coeffs, host_exps, n_terms, FT)
+    g1d = poly_from_coeffs((g0, g1, g2, g3, g4))
+    count_1d = poly_iszero(g1d) ? qn : Int64(count_roots(poly_make_monic(g1d), q))
+    _checked_count_add(count_0d, count_1d)
+end
+
 function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable;
                                 backend=_backend_of(t))
     _validate_point_count_degree(Int(degree(K)))
@@ -218,26 +254,7 @@ function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable
     reps = _on_backend(backend, t.leader_reps)
 
     case3b_exp = (Int64(2) * Int64(3)^(q - 1)) % (qn - 1)
-    val_0d = _eval_poly_cpu(host_coeffs, host_exps, n_terms,
-                            one(FT), zero(FT), zero(FT), zero(FT))
-    count_0d = iszero(val_0d) ? Int64(1) : Int64(0)
-    euler_exp = (qn - 1) ÷ 2
-    g0, g1, g2, g3 = _build_g_1d_cached(host_coeffs, host_exps, n_terms, FT)
-    count_1d = if !iszero(g3)
-        inv_g3 = inv(g3)
-        _count_roots_1d_table(g2 * inv_g3, g1 * inv_g3, g0 * inv_g3,
-                              euler_exp, Int32(q - 1), t.case1_cpu, t.case3b_cpu)
-    elseif !iszero(g2)
-        inv_g2 = inv(g2)
-        disc = (g1 * inv_g2)^2 - g0 * inv_g2
-        iszero(disc) ? 1 : isone(_pow_positive(disc, euler_exp)) ? 2 : 0
-    elseif !iszero(g1)
-        1
-    elseif !iszero(g0)
-        0
-    else
-        Int(qn)
-    end
+    boundary_count = _zech_cubic_boundary_count(host_coeffs, host_exps, n_terms, FT, q, qn, t)
 
     count_2d = _launch_ka_count(ka_zech_npc_kernel_2d, backend, t.n_leaders,
                                 f_coeffs, f_exps, n_terms, zech, case1, case3b,
@@ -252,7 +269,7 @@ function zech_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechCachedTable
                                 cubic_y_coefficients, zech, case1, case3b,
                                 leaders, sizes, steps, reps, case3b_exp,
                                 ft.half_order, ft.order, qn, chunks, total_items)
-    Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
+    Int(_checked_count_sum(boundary_count, count_2d, count_3d))
 end
 
 function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTable;
@@ -281,12 +298,7 @@ function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTab
     steps = _on_backend(backend, t.leader_steps)
     reps = _on_backend(backend, t.leader_reps)
 
-    val_0d = _eval_poly_cpu(host_coeffs, host_exps, n_terms,
-                            one(FT), zero(FT), zero(FT), zero(FT))
-    count_0d = iszero(val_0d) ? Int64(1) : Int64(0)
-    g0, g1, g2, g3, g4 = _build_g_1d_deg4(host_coeffs, host_exps, n_terms, FT)
-    g1d = poly_from_coeffs((g0, g1, g2, g3, g4))
-    count_1d = poly_iszero(g1d) ? qn : Int64(count_roots(poly_make_monic(g1d), q))
+    boundary_count = _zech_boundary_count(host_coeffs, host_exps, n_terms, FT, q, qn)
 
     count_2d = _launch_ka_count(ka_ztrace_npc_kernel_2d, backend, t.n_leaders,
                                 f_coeffs, f_exps, n_terms, zech, trace_bits,
@@ -300,7 +312,7 @@ function ztrace_naive_point_count(f::MPolyRingElem, K::FqField, t::ZechLeaderTab
                                 cubic_y_coefficients, zech, trace_bits,
                                 leaders, sizes, steps, reps, ft.half_order, ft.order,
                                 qn, chunks, total_items)
-    Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
+    Int(_checked_count_sum(boundary_count, count_2d, count_3d))
 end
 
 function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCachedTable;
@@ -324,12 +336,7 @@ function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCached
     steps = _on_backend(backend, t.leader_steps)
     reps = _on_backend(backend, t.leader_reps)
 
-    val_0d = _eval_poly_cpu(host_coeffs, host_exps, n_terms,
-                            one(FT), zero(FT), zero(FT), zero(FT))
-    count_0d = iszero(val_0d) ? Int64(1) : Int64(0)
-    g0, g1, g2, g3, g4 = _build_g_1d_deg4(host_coeffs, host_exps, n_terms, FT)
-    g1d = poly_from_coeffs((g0, g1, g2, g3, g4))
-    count_1d = poly_iszero(g1d) ? qn : Int64(count_roots(poly_make_monic(g1d), q))
+    boundary_count = _zech_boundary_count(host_coeffs, host_exps, n_terms, FT, q, qn)
 
     count_2d = _launch_ka_count(ka_zech_npc_kernel_2d_deg4, backend, t.n_leaders,
                                 f_coeffs, f_exps, n_terms, zech, leaders, sizes,
@@ -342,7 +349,7 @@ function zech_naive_point_count_deg4(f::MPolyRingElem, K::FqField, t::ZechCached
     count_3d = _launch_ka_count(ka_zech_npc_kernel_3d_deg4, backend, total_items,
                                 quartic_y_coefficients, zech, leaders, sizes,
                                 steps, reps, ft.half_order, ft.order, q, qn, chunks, total_items)
-    Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
+    Int(_checked_count_sum(boundary_count, count_2d, count_3d))
 end
 
 function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4CachedTable;
@@ -371,12 +378,7 @@ function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4Cache
     steps = _on_backend(backend, leader.leader_steps)
     reps = _on_backend(backend, leader.leader_reps)
 
-    val_0d = _eval_poly_cpu(host_coeffs, host_exps, n_terms,
-                            one(FT), zero(FT), zero(FT), zero(FT))
-    count_0d = iszero(val_0d) ? Int64(1) : Int64(0)
-    g0, g1, g2, g3, g4 = _build_g_1d_deg4(host_coeffs, host_exps, n_terms, FT)
-    g1d = poly_from_coeffs((g0, g1, g2, g3, g4))
-    count_1d = poly_iszero(g1d) ? qn : Int64(count_roots(poly_make_monic(g1d), q))
+    boundary_count = _zech_boundary_count(host_coeffs, host_exps, n_terms, FT, q, qn)
 
     count_2d = _launch_ka_count(ka_deg4table_npc_kernel_2d, backend, leader.n_leaders,
                                 f_coeffs, f_exps, n_terms, zech, table2d, cbrt_log,
@@ -391,7 +393,7 @@ function deg4table_naive_point_count(f::MPolyRingElem, K::FqField, dt::Deg4Cache
                                 quartic_y_coefficients, zech, table2d, cbrt_log,
                                 dt.dim, leaders, sizes, steps, reps, ft.half_order,
                                 ft.order, q, qn, chunks, total_items)
-    Int(_checked_count_sum(count_0d, count_1d, count_2d, count_3d))
+    Int(_checked_count_sum(boundary_count, count_2d, count_3d))
 end
 
 # Convenience overloads preserve the existing call forms and allow explicit backend choice.
