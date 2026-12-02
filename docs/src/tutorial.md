@@ -157,8 +157,11 @@ quartic_plan = prepare_quartic_plan(2)
 
 ### 2. One surface across consecutive degrees
 
-Loop over scalar calls, sharing the plan. The result for each surface is a
-vector in degree order.
+Pass `[f]` to [`batch_point_counts`](@ref) to count one surface over a range
+in a single call. The range method packs the surface once and returns one
+row with a column for each degree. Use `vec` to get the counts as a vector.
+This call requires Metal or CUDA. On CPU, call `naive_point_count` once per
+degree using a plan that covers the range.
 
 ```julia
 using PointCounting
@@ -169,14 +172,11 @@ end
 
 _, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
 f = w^3*x - w*x^3
-g = w^4 - x^4
-cubic_plan = prepare_cubic_plan(1:3)
-quartic_plan = prepare_quartic_plan(1:3)
+degrees = 1:3
+plan = prepare_cubic_plan(degrees)
 
-cubic_sequence = [naive_point_count(f, n, cubic_plan) for n in 1:3]
-quartic_sequence = [naive_point_count(g, n, quartic_plan) for n in 1:3]
-@assert cubic_sequence == [40, 334, 2944]
-@assert quartic_sequence == [22, 334, 1486]
+counts = vec(batch_point_counts([f], degrees, plan))
+@assert counts == [40, 334, 2944]
 ```
 
 ### 3. A batch at an exact extension degree
