@@ -2,13 +2,13 @@
 
 ## [Install and count your first surface](@id first-count)
 
-In a Julia environment, install PointCounting from its repository. You need
-read access to the repository if it is private. Add Oscar to construct finite
-fields and polynomials, and KernelAbstractions to choose a backend explicitly.
+In a Julia environment, install PointCounting from its repository. Add Oscar
+to construct finite fields and polynomials, and KernelAbstractions to choose
+a backend explicitly.
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/alexp616/PointCounting.jl.git")
+Pkg.add(url="https://github.com/jjgarzella/PointCounting.jl.git")
 Pkg.add(["Oscar", "KernelAbstractions"])
 ```
 
@@ -32,9 +32,9 @@ and also accepts the zero polynomial. A quartic plan requires a nonzero
 The Oscar reference count runs on the CPU. With no field argument it counts
 over the coefficient field, so the first result is the count over `GF(3)`.
 
-```@example cpu
+```@example first_count
 using PointCounting
-using Oscar: GF, coeff, polynomial_ring
+using Oscar: GF, polynomial_ring
 
 _, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
 f = w^3*x - w*x^3        # cubic in w
@@ -55,14 +55,16 @@ cost and throughput depend on the device, extension degree, and workload.
 
 Run `Pkg.add("Metal")` in your environment and import it alongside
 PointCounting to load the optional extension. If Metal is functional and CUDA
-is unavailable, the call with no `backend` uses Metal. Assign the backend
-explicitly for the prepared examples below.
+is unavailable, the call with no `backend` uses Metal.
 
 ```julia
 using PointCounting
+using Oscar: GF, polynomial_ring
 import Metal
 import KernelAbstractions
 
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3
 backend = Metal.MetalBackend()
 @assert KernelAbstractions.functional(backend)
 @assert naive_point_count(f, GF(9)) == 334          # automatic
@@ -77,8 +79,11 @@ driver. CUDA is the first choice for the automatic call.
 
 ```julia
 using PointCounting
+using Oscar: GF, polynomial_ring
 import CUDA
 
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3
 @assert CUDA.functional()
 backend = CUDA.CUDABackend()
 @assert naive_point_count(f, GF(9)) == 334          # automatic CUDA
@@ -98,8 +103,12 @@ require functional Metal or CUDA, and the legacy mixed batch requires
 functional Metal.
 
 ```@example cpu
+using PointCounting
+using Oscar: GF, polynomial_ring
 using KernelAbstractions: CPU
 
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3
 cpu = CPU()
 @assert naive_point_count(f, GF(9); backend=cpu) == 334
 @assert naive_point_count(w^4 + x^4 + y^4 + z^4, GF(3); backend=cpu) == 16
@@ -115,19 +124,13 @@ with `oscar_naive_point_count(h, GF(3^n))`. See the
 [API backend and method limits](@ref scalar-methods) before running larger
 degrees.
 
-## Setup for the four prepared examples
+## Count with prepared plans
 
-Use `f`, `g`, and the coordinates from [the first example](@ref first-count).
-Choose the Metal or CUDA `backend` above and prepare both plans once. In
+Run each example on its own after installation. The snippets load Metal on
+macOS when it is installed and let PointCounting choose the backend. Batch
+examples require a functional Metal or CUDA backend. In
 `prepare_cubic_plan(2)`, the integer is an exact degree. A range such as
 `1:3` prepares every degree in the range.
-
-```julia
-cubic_plan = prepare_cubic_plan(1:3; backend)
-quartic_plan = prepare_quartic_plan(1:3; backend)
-cubics = [f, x^4]
-quartics = [g, w^4]
-```
 
 ### 1. One surface at an exact extension degree
 
@@ -136,6 +139,18 @@ count over the field of size `3^n`. A field such as `GF(9)` can also stand for
 degree `2`.
 
 ```julia
+using PointCounting
+using Oscar: GF, polynomial_ring
+if Sys.isapple() && Base.find_package("Metal") !== nothing
+    import Metal
+end
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3
+g = w^4 - x^4
+cubic_plan = prepare_cubic_plan(2)
+quartic_plan = prepare_quartic_plan(2)
+
 @assert naive_point_count(f, 2, cubic_plan) == 334
 @assert naive_point_count(g, 2, quartic_plan) == 334
 ```
@@ -146,6 +161,18 @@ Loop over scalar calls, sharing the plan. The result for each surface is a
 vector in degree order.
 
 ```julia
+using PointCounting
+using Oscar: GF, polynomial_ring
+if Sys.isapple() && Base.find_package("Metal") !== nothing
+    import Metal
+end
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3
+g = w^4 - x^4
+cubic_plan = prepare_cubic_plan(1:3)
+quartic_plan = prepare_quartic_plan(1:3)
+
 cubic_sequence = [naive_point_count(f, n, cubic_plan) for n in 1:3]
 quartic_sequence = [naive_point_count(g, n, quartic_plan) for n in 1:3]
 @assert cubic_sequence == [40, 334, 2944]
@@ -159,6 +186,18 @@ the count of surface `i`. Here `x^4` and `w^4` each define a projective plane
 with 91 points over `GF(9)`.
 
 ```julia
+using PointCounting
+using Oscar: GF, polynomial_ring
+if Sys.isapple() && Base.find_package("Metal") !== nothing
+    import Metal
+end
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+cubics = [w^3*x - w*x^3, x^4]
+quartics = [w^4 - x^4, w^4]
+cubic_plan = prepare_cubic_plan(2)
+quartic_plan = prepare_quartic_plan(2)
+
 @assert batch_point_count(cubics, 2, cubic_plan) == [334, 91]
 @assert batch_point_count(quartics, 2, quartic_plan) == [334, 91]
 ```
@@ -170,6 +209,18 @@ surface order and columns follow the requested degree order. An integer
 argument `n` to this plural function means degrees `1:n`.
 
 ```julia
+using PointCounting
+using Oscar: GF, polynomial_ring
+if Sys.isapple() && Base.find_package("Metal") !== nothing
+    import Metal
+end
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+cubics = [w^3*x - w*x^3, x^4]
+quartics = [w^4 - x^4, w^4]
+cubic_plan = prepare_cubic_plan(2:3)
+quartic_plan = prepare_quartic_plan(1:3)
+
 cubic_counts = batch_point_counts(cubics, 2:3, cubic_plan)
 quartic_counts = batch_point_counts(quartics, 3, quartic_plan)
 @assert cubic_counts == [334 2944; 91 757]
@@ -186,7 +237,19 @@ can also permute coordinates to reach a cubic method. Its choice can differ
 from the family of a typed plan for the same polynomial.
 
 ```julia
+using PointCounting
+using Oscar: GF, coeff, polynomial_ring
+if Sys.isapple() && Base.find_package("Metal") !== nothing
+    import Metal
+end
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+f = w^3*x - w*x^3
+g = w^4 - x^4
 surfaces = [g, f, x^4, g]
+cubic_plan = prepare_cubic_plan(1:3)
+quartic_plan = prepare_quartic_plan(1:3)
+
 has_w4 = [!iszero(coeff(h, [4, 0, 0, 0])) for h in surfaces]
 cubic_rows = findall(!, has_w4)
 quartic_rows = findall(identity, has_w4)
@@ -202,9 +265,19 @@ packed once within each `batch_point_counts` call, even for several degrees.
 Reuse plans across blocks on the same backend and CUDA device.
 
 ```julia
+using PointCounting
+using Oscar: GF, polynomial_ring
+if Sys.isapple() && Base.find_package("Metal") !== nothing
+    import Metal
+end
+
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+quartics = [w^4 - x^4, w^4]
+quartic_plan = prepare_quartic_plan(1:3)
+
 packed = pack_point_count_surfaces(quartics, quartic_plan)
 @assert batch_point_count(packed, 2, quartic_plan) == [334, 91]
-@assert batch_point_counts(packed, 3, quartic_plan) == quartic_counts
+@assert batch_point_counts(packed, 3, quartic_plan) == [22 334 1486; 13 91 757]
 ```
 
 ### Stream quartic blocks on CUDA
@@ -217,6 +290,7 @@ The output has an ID column followed by counts for degrees `1:n`.
 
 ```julia
 using PointCounting
+using Oscar: GF, polynomial_ring
 import CUDA
 
 function write_quartic_counts(io, records, n; block_size, backend=CUDA.CUDABackend())
@@ -231,8 +305,9 @@ function write_quartic_counts(io, records, n; block_size, backend=CUDA.CUDABacke
 end
 
 @assert CUDA.functional()
+_, (w, x, y, z) = polynomial_ring(GF(3), ["w", "x", "y", "z"])
+g = w^4 - x^4
 open("quartic_counts.tsv", "w") do io
-    # Use g and w from the surface setup above.
     records = (("surface-$id", h) for (id, h) in ((17, g), (4, w^4), (29, g)))
     write_quartic_counts(io, records, 2; block_size=2)
 end
