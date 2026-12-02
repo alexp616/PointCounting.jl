@@ -24,10 +24,7 @@ polynomial fixed and change the counting field.
 Create an Oscar polynomial ring in four variables in the order `(w, x, y, z)`.
 Write a homogeneous polynomial of total degree at most four. Every nonzero
 term must have the same total degree, and its coefficient must be in or lift
-to the prime field `GF(3)`. In a typed plan, the exponent of the **first**
-variable determines the family. A cubic plan accepts powers of `w` up to three
-and also accepts the zero polynomial. A quartic plan requires a nonzero
-`w^4` coefficient. Both examples below have total degree four.
+to the prime field `GF(3)`.
 
 The Oscar reference count runs on the CPU. With no field argument it counts
 over the coefficient field, so the first result is the count over `GF(3)`.
@@ -42,6 +39,23 @@ g = w^4 - x^4            # quartic in w
 
 oscar_naive_point_count(f)  # 40
 ```
+
+## Cubic and quartic counting
+
+Both `f` and `g` above are homogeneous quartics because every term has total
+degree four. PointCounting chooses between its cubic and quartic methods by
+the degree in the **counting variable**. For example, on the affine chart
+`z = 1`, fixing `x` and `y` leaves a polynomial in `w`. A nonzero `w^4`
+coefficient makes it quartic in `w`. With total degree at most four, every
+term involving `w` and another variable has power at most three in `w`,
+which the cubic method can handle.
+
+The automatic scalar call `naive_point_count(f, K)` checks the four pure
+fourth-power coefficients and puts a variable without a fourth power first
+when it can. For `g = w^4 - x^4`, it can choose `y` and use the cubic method.
+For `w^4 + x^4 + y^4 + z^4`, every coordinate has a pure fourth power, so
+the scalar call uses a quartic method. Such a polynomial can also contain
+mixed terms.
 
 ## Choose a backend
 
@@ -155,6 +169,14 @@ quartic_plan = prepare_quartic_plan(2)
 @assert naive_point_count(g, 2, quartic_plan) == 334
 ```
 
+### Before batching
+
+Prepared batch calls use the first variable in the supplied coordinate order.
+With `(w, x, y, z)`, put surfaces with a zero `w^4` coefficient in a cubic
+batch and surfaces with a nonzero `w^4` coefficient in a quartic batch. Make
+a separate plan and call for each batch. To use a different counting variable,
+put it first before batching.
+
 ### 2. One surface across consecutive degrees
 
 Pass `[f]` to [`batch_point_counts`](@ref) to count one surface over a range
@@ -230,11 +252,9 @@ quartic_counts = batch_point_counts(quartics, 3, quartic_plan)
 
 ## Mixed inputs and repeated work
 
-Typed plans keep the supplied coordinate order. Split a mixed input by its
-`w^4` coefficient, use a separate plan for each group, and fill the original
-rows to preserve order and repeated surfaces. The standalone scalar dispatcher
-can also permute coordinates to reach a cubic method. Its choice can differ
-from the family of a typed plan for the same polynomial.
+For mixed inputs, keep the original row indices when you split the surfaces.
+Use those indices to put the counts back in input order, including repeated
+surfaces.
 
 ```julia
 using PointCounting
