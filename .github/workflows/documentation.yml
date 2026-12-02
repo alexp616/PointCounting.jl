@@ -1,0 +1,84 @@
+name: Documentation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Review the PR head commit, independently of GitHub's merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.13'
+      - name: Instantiate the docs environment
+        run: julia --color=yes --startup-file=no --project=docs -e 'using Pkg; Pkg.instantiate()'
+      - name: Build the manual
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          actual_sha=$(git rev-parse HEAD)
+          test "$actual_sha" = "$EXPECTED_SHA"
+          julia --color=yes --startup-file=no --project=docs docs/make.jl
+          printf '%s\n' "$actual_sha" > docs/build/commit.txt
+      - name: Upload the rendered manual
+        uses: actions/upload-artifact@v7
+        with:
+          name: pointcounting-manual-${{ github.event.pull_request.head.sha || github.sha }}
+          path: docs/build/
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: |
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      statuses: write
+    concurrency:
+      group: documentation-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.13'
+      - name: Instantiate the docs environment
+        run: julia --color=yes --startup-file=no --project=docs -e 'using Pkg; Pkg.instantiate(; allow_autoprecomp=false)'
+      - uses: actions/download-artifact@v8
+        with:
+          name: pointcounting-manual-${{ github.event.pull_request.head.sha || github.sha }}
+          path: docs/build
+      - name: Publish with Documenter
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          test "$(cat docs/build/commit.txt)" = "$EXPECTED_SHA"
+          julia --color=yes --startup-file=no --project=docs -e '
+            using Documenter
+            deploydocs(;
+                root=abspath("docs"),
+                repo="github.com/jjgarzella/PointCounting.jl.git",
+                devbranch="main",
+                push_preview=true,
+            )
+          '

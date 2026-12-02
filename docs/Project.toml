@@ -1,0 +1,11 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+Oscar = "f1435218-dba5-11e9-1e4d-f1a5fab5fc13"
+PointCounting = "60950d88-002c-4bb6-9784-e10ece1ab775"
+
+[sources]
+PointCounting = {path = ".."}
+
+[compat]
+Documenter = "1"

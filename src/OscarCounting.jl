@@ -1,7 +1,12 @@
 """
-Counts points of the hypersurface defined by `f` over a finite field extension `K`.
+    oscar_naive_point_count(f, K::FqField)
+    oscar_naive_point_count(f)
 
-Returns `(affine_points, projective_points)` where `affine_points` are tuples in `K`.
+Return the number of projective points of the homogeneous hypersurface `f`
+over `K`, which defaults to `base_ring(f)`. This CPU reference enumerates
+affine tuples over `K` and converts the number of nonzero solutions to a
+projective count. Use it for small fields. The base change to `K` must exist,
+and the origin must be a zero of `f`.
 """
 function oscar_naive_point_count(f::MPolyRingElem, K::FqField)
     R = parent(f)

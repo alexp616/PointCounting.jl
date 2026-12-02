@@ -93,6 +93,13 @@ function generate_table(q::Int; backend=_default_backend())
     ZeroTable(_backend_copy(backend, c1), _backend_copy(backend, c3b), q)
 end
 
+"""
+    generate_tables(; backend)
+
+Build the legacy cached cubic tables for degrees 1–11. The result is a
+`ZeroTables` collection for `PointCounting.cached_naive_point_count`.
+The overload with a positional degree prepares a `PointCountTable`.
+"""
 function generate_tables(; backend=_default_backend())
     tables = Vector{Union{Nothing, ZeroTable}}(nothing, MAX_Q)
     for q in 1:MAX_Q
